@@ -1,0 +1,500 @@
+import { useEffect, useState, useCallback } from 'react'
+import { AXES, MOVED_TO_BANK } from '@/data/banks'
+import { LANG, t } from './i18n'
+import { ON_WEB, httpDb } from './httpdb'
+import type { Convinced, Dilemma, Player, Rating, Scores, Trial } from './logic'
+
+// Shared database when the page runs as a claude.ai artifact; this device's storage otherwise.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Db = any
+declare global {
+  interface Window {
+    claude?: { use: (name: string) => Promise<any> }
+  }
+}
+
+const LS_P = 'mahloket-v3-players'
+const LS_C = 'mahloket-v3-convinced'
+const LS_D = 'mahloket-v3-dilemmas'
+const LS_R = 'mahloket-v3-ratings'
+const LS_T = 'mahloket-v3-trials'
+const LS_E = 'mahloket-v3-events'
+const LS_DU = 'mahloket-v3-duels'
+const LS_RE = 'mahloket-v3-replies'
+
+/** A friend challenge: someone answered a few dilemmas and sent the link. */
+export type Duel = { id: string; from: string; qs: string[]; a: Record<string, number>; lang: string; vid: string; at: number }
+/** A friend's answers to a challenge. */
+export type Reply = { id: string; cid: string; name: string; a: Record<string, number>; vid: string; at: number }
+
+/** Something worth counting for the launch test: an open, a share, a click on a pack that isn't for sale yet... */
+export type AppEvent = { id: string; type: string; ref?: string; vid: string; lang: string; at: number }
+
+/** A random id for this browser, so we can see who comes back (no names, nothing personal). */
+export const VISITOR = (() => {
+  try {
+    let v = localStorage.getItem('mahloket-vid')
+    if (!v) {
+      v = Math.random().toString(36).slice(2, 12)
+      localStorage.setItem('mahloket-vid', v)
+    }
+    return v
+  } catch {
+    return 'anon'
+  }
+})()
+function readLS<T>(k: string): T[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(k) || '[]')
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+function writeLS(k: string, v: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    /* storage blocked */
+  }
+}
+
+// rows written by other viewers are untrusted: keep only the fields we expect
+function cleanPlayer(id: string, d: any): Player | null {
+  if (!d || typeof d.name !== 'string' || !d.scores) return null
+  const scores = {} as Scores
+  for (const a of AXES) {
+    const v = Number(d.scores[a.id])
+    scores[a.id] = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 50
+  }
+  let answers: Record<string, number> | undefined
+  if (d.answers && typeof d.answers === 'object') {
+    answers = {}
+    for (const [k, v] of Object.entries(d.answers).slice(0, 400)) {
+      const n = Number(v)
+      if (/^[bc][A-Za-z0-9]{1,40}$/.test(k) && Number.isFinite(n)) answers[k] = Math.max(0, Math.min(100, Math.round(n)))
+    }
+  }
+  return { id, name: d.name.slice(0, 20), scores, createdAt: Number(d.createdAt) || 0, example: !!d.example, ...(answers ? { answers } : {}), ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}) }
+}
+function cleanConv(id: string, d: any): Convinced | null {
+  if (!d || typeof d.pid !== 'string') return null
+  const v = Number(d.value)
+  if (!Number.isFinite(v)) return null
+  return { id, pid: d.pid, qi: Number(d.qi) || 0, key: typeof d.key === 'string' ? d.key.slice(0, 60) : undefined, value: Math.max(0, Math.min(100, Math.round(v))), at: Number(d.at) || 0 }
+}
+
+const AXIS_IDS = AXES.map((a) => a.id)
+function cleanDilemma(id: string, d: any): Dilemma | null {
+  if (!d || typeof d.text !== 'string' || !d.text.trim()) return null
+  if (MOVED_TO_BANK.has(id)) return null
+  const w: Dilemma['w'] = {}
+  if (d.w && typeof d.w === 'object')
+    for (const k of AXIS_IDS) {
+      const v = Number(d.w[k])
+      if (v === 1 || v === -1) w[k] = v
+    }
+  return {
+    key: 'c' + id,
+    cat: typeof d.cat === 'string' ? d.cat.slice(0, 20) : 'של החבורה',
+    text: d.text.slice(0, 200),
+    w,
+    author: typeof d.author === 'string' ? d.author.slice(0, 20) : undefined,
+    custom: true,
+    createdAt: Number(d.createdAt) || 0,
+    ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}),
+  }
+}
+function cleanRating(id: string, d: any): Rating | null {
+  const s = Number(d?.stars)
+  if (!d || typeof d.key !== 'string' || !(s >= 1 && s <= 5)) return null
+  return { id, key: d.key.slice(0, 60), stars: Math.round(s), at: Number(d.at) || 0 }
+}
+
+function cleanTrial(id: string, d: any): Trial | null {
+  if (!d || typeof d.key !== 'string' || (d.arm !== 'pred' && d.arm !== 'rand') || (d.mode !== 'known' && d.mode !== 'new')) return null
+  const s = Number(d.stars)
+  const sp = Number(d.split)
+  return {
+    id,
+    key: d.key.slice(0, 60),
+    arm: d.arm,
+    mode: d.mode,
+    ...(s >= 1 && s <= 5 ? { stars: Math.round(s) } : {}),
+    ...(d.split !== undefined && Number.isFinite(sp) ? { split: Math.max(0, Math.min(1, sp)) } : {}),
+    n: Math.max(0, Math.min(50, Number(d.n) || 0)),
+    at: Number(d.at) || 0,
+  }
+}
+
+function cleanEvent(id: string, d: any): AppEvent | null {
+  if (!d || typeof d.type !== 'string') return null
+  return { id, type: d.type.slice(0, 30), ref: typeof d.ref === 'string' ? d.ref.slice(0, 200) : undefined, vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : '', at: Number(d.at) || 0 }
+}
+
+function cleanAnswers(x: any): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (x && typeof x === 'object')
+    for (const [k, v] of Object.entries(x).slice(0, 20)) {
+      const n = Number(v)
+      if (/^[bc][A-Za-z0-9]{1,40}$/.test(k) && Number.isFinite(n)) out[k] = Math.max(0, Math.min(100, Math.round(n)))
+    }
+  return out
+}
+function cleanDuel(id: string, d: any): Duel | null {
+  if (!d || typeof d.from !== 'string' || !Array.isArray(d.qs)) return null
+  const qs = d.qs.filter((k: any) => typeof k === 'string' && /^[bc][A-Za-z0-9]{1,40}$/.test(k)).slice(0, 12)
+  return { id, from: d.from.slice(0, 20), qs, a: cleanAnswers(d.a), lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : 'he', vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
+}
+function cleanReply(id: string, d: any): Reply | null {
+  if (!d || typeof d.cid !== 'string' || typeof d.name !== 'string') return null
+  return { id, cid: d.cid.slice(0, 40), name: d.name.slice(0, 20), a: cleanAnswers(d.a), vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
+}
+
+/* ---------- groups: each group of friends sees only its own profiles ---------- */
+
+const GID = /^[A-Za-z0-9]{4,40}$/
+const LS_G = 'mahloket-group'
+const LS_GS = 'mahloket-groups'
+export type KnownGroup = { id: string; at: number; names?: string }
+export function knownGroups(): KnownGroup[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_GS) || '[]')
+    return Array.isArray(v) ? v.filter((g) => g && GID.test(g.id)) : []
+  } catch {
+    return []
+  }
+}
+function rememberGroup(id: string, names?: string) {
+  try {
+    const list = knownGroups().filter((g) => g.id !== id)
+    const prev = knownGroups().find((g) => g.id === id)
+    localStorage.setItem(LS_GS, JSON.stringify([{ id, at: Date.now(), names: names ?? prev?.names }, ...list].slice(0, 20)))
+  } catch {
+    /* storage blocked */
+  }
+}
+/** The group this device is looking at. A #g-<id> link joins that group; inside claude.ai everyone shares "main". */
+export const GROUP: string = (() => {
+  const m = typeof location !== 'undefined' ? location.hash.match(/^#g-([A-Za-z0-9]{4,40})$/) : null
+  let g: string | null = null
+  try {
+    g = m ? m[1] : localStorage.getItem(LS_G)
+  } catch {
+    g = m ? m[1] : null
+  }
+  if (!g || !GID.test(g)) g = ON_WEB ? Date.now().toString(36) + Math.random().toString(36).slice(2, 10) : 'main'
+  try {
+    localStorage.setItem(LS_G, g)
+  } catch {
+    /* storage blocked */
+  }
+  rememberGroup(g)
+  if (m) {
+    try {
+      history.replaceState(null, '', location.pathname + location.search)
+    } catch {
+      /* not allowed */
+    }
+  }
+  return g
+})()
+export const JOINED_BY_LINK = typeof location !== 'undefined' && /^#g-/.test(location.hash)
+/** Switch this device to another group (or a new one) and reload. */
+export function switchGroup(id?: string) {
+  const g = id && GID.test(id) ? id : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+  try {
+    localStorage.setItem(LS_G, g)
+  } catch {
+    /* storage blocked */
+  }
+  rememberGroup(g)
+  location.reload()
+}
+export const nameGroup = (names: string) => rememberGroup(GROUP, names)
+const inGroup = (x: { g?: string }) => (x.g ?? 'main') === GROUP
+
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+export function useStore() {
+  const [db, setDb] = useState<Db | null>(null)
+  const [players, setPlayers] = useState<Player[]>(() => readLS<Player>(LS_P))
+  const [convinced, setConvinced] = useState<Convinced[]>(() => readLS<Convinced>(LS_C))
+  const [dilemmas, setDilemmas] = useState<Dilemma[]>(() => readLS<any>(LS_D).map((d) => cleanDilemma(String(d.key).slice(1), d)).filter(Boolean) as Dilemma[])
+  const [ratings, setRatings] = useState<Rating[]>(() => readLS<Rating>(LS_R))
+  const [trials, setTrials] = useState<Trial[]>(() => readLS<Trial>(LS_T))
+  const [events, setEvents] = useState<AppEvent[]>(() => readLS<AppEvent>(LS_E))
+  const [duels, setDuels] = useState<Duel[]>(() => readLS<Duel>(LS_DU))
+  const [replies, setReplies] = useState<Reply[]>(() => readLS<Reply>(LS_RE))
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let unsubs: (() => void)[] = []
+    let alive = true
+    ;(async () => {
+      try {
+        const d = (window.claude?.use ? await window.claude.use('db') : null) ?? (await httpDb())
+        if (!d || !alive) return
+        setDb(d)
+        unsubs.push(
+          d.collection('players').orderBy('createdAt').onSnapshot(
+            (s: any) => setPlayers(s.docs.map((x: any) => cleanPlayer(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('convinced').onSnapshot(
+            (s: any) => setConvinced(s.docs.map((x: any) => cleanConv(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('dilemmas').orderBy('createdAt').onSnapshot(
+            (s: any) => setDilemmas(s.docs.map((x: any) => cleanDilemma(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('trials').onSnapshot(
+            (s: any) => setTrials(s.docs.map((x: any) => cleanTrial(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('events').onSnapshot(
+            (s: any) => setEvents(s.docs.map((x: any) => cleanEvent(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('duels').onSnapshot(
+            (s: any) => setDuels(s.docs.map((x: any) => cleanDuel(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('replies').onSnapshot(
+            (s: any) => setReplies(s.docs.map((x: any) => cleanReply(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('ratings').onSnapshot(
+            (s: any) => setRatings(s.docs.map((x: any) => cleanRating(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+      } catch {
+        /* stay on device storage */
+      }
+    })()
+    return () => {
+      alive = false
+      unsubs.forEach((u) => u())
+      unsubs = []
+    }
+  }, [])
+
+  const flash = (m: string) => {
+    setError(m)
+    setTimeout(() => setError(null), 3500)
+  }
+
+  const addPlayer = useCallback(
+    async (p0: Player) => {
+      const p = { ...p0, g: p0.g ?? GROUP }
+      setPlayers((cur) => {
+        const next = cur.some((x) => x.id === p.id) ? cur.map((x) => (x.id === p.id ? p : x)) : [...cur, p]
+        if (!db) writeLS(LS_P, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = p
+        try {
+          await db.collection('players').doc(id).set(body)
+        } catch {
+          flash(t('השמירה נכשלה. נסה שוב בעוד רגע.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const removePlayer = useCallback(
+    async (id: string) => {
+      setPlayers((cur) => {
+        const next = cur.filter((x) => x.id !== id)
+        if (!db) writeLS(LS_P, next)
+        return next
+      })
+      if (db) {
+        try {
+          await db.collection('players').doc(id).delete()
+        } catch {
+          flash(t('המחיקה נכשלה.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const addConvinced = useCallback(
+    async (rows: Omit<Convinced, 'id'>[]) => {
+      const withIds = rows.map((r) => ({ ...r, id: newId() }))
+      setConvinced((cur) => {
+        const next = [...cur, ...withIds]
+        if (!db) writeLS(LS_C, next)
+        return next
+      })
+      if (db) {
+        for (const { id, ...body } of withIds) {
+          try {
+            await db.collection('convinced').doc(id).set(body)
+          } catch {
+            flash(t('לא הצלחנו לשמור את המדד.'))
+          }
+        }
+      }
+    },
+    [db],
+  )
+
+  const addDilemma = useCallback(
+    async (d: { text: string; cat: string; w: Dilemma['w']; author?: string }) => {
+      const id = newId()
+      const body = { ...d, createdAt: Date.now(), g: GROUP }
+      const local = cleanDilemma(id, body)!
+      setDilemmas((cur) => {
+        const next = [...cur, local]
+        if (!db) writeLS(LS_D, next)
+        return next
+      })
+      if (db) {
+        try {
+          await db.collection('dilemmas').doc(id).set(body)
+        } catch {
+          flash(t('לא הצלחנו לשמור את הדילמה.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const removeDilemma = useCallback(
+    async (key: string) => {
+      setDilemmas((cur) => {
+        const next = cur.filter((x) => x.key !== key)
+        if (!db) writeLS(LS_D, next)
+        return next
+      })
+      if (db) {
+        try {
+          await db.collection('dilemmas').doc(key.slice(1)).delete()
+        } catch {
+          flash(t('המחיקה נכשלה.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const addRating = useCallback(
+    async (key: string, stars: number) => {
+      const r = { id: newId(), key, stars, at: Date.now() }
+      setRatings((cur) => {
+        const next = [...cur, r]
+        if (!db) writeLS(LS_R, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = r
+        try {
+          await db.collection('ratings').doc(id).set(body)
+        } catch {
+          flash(t('לא הצלחנו לשמור את הדירוג.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const addTrial = useCallback(
+    async (t: Omit<Trial, 'id'>) => {
+      const row = { ...t, id: newId() }
+      setTrials((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_T, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('trials').doc(id).set(body)
+        } catch {
+          /* the test is optional; never bother the players about it */
+        }
+      }
+    },
+    [db],
+  )
+
+  const logEvent = useCallback(
+    async (type: string, ref?: string) => {
+      const row: AppEvent = { id: newId(), type, vid: VISITOR, lang: LANG, at: Date.now(), ...(ref ? { ref } : {}) }
+      setEvents((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_E, next.slice(-500))
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('events').doc(id).set(body)
+        } catch {
+          /* counting is optional */
+        }
+      }
+    },
+    [db],
+  )
+
+  const addDuel = useCallback(
+    async (row: Duel) => {
+      setDuels((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_DU, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('duels').doc(id).set(body)
+        } catch {
+          flash(t('לא הצלחנו לשמור את האתגר.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  const addReply = useCallback(
+    async (row: Reply) => {
+      setReplies((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_RE, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('replies').doc(id).set(body)
+        } catch {
+          flash(t('לא הצלחנו לשמור את התשובות.'))
+        }
+      }
+    },
+    [db],
+  )
+
+  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), duels, replies, addDuel, addReply, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+}

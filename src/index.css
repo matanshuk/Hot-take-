@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@import "@fontsource/heebo/400.css";
+@import "@fontsource/heebo/500.css";
+@import "@fontsource/heebo/700.css";
+@import "@fontsource/heebo/800.css";
+
+/* Apple-style system palette: grouped background, white cards, system tint colors */
+:root {
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --card2: #f2f2f7;
+  --fg: #000000;
+  --muted: #6e6e73;
+  --sep: #d1d1d6;
+  --fill: rgba(118, 118, 128, 0.08);
+  --fill2: rgba(118, 118, 128, 0.14);
+  --tint: #0066cc;
+  --tint-fill: #0071e3;
+  --red: #ff3b30;
+  --green: #34c759;
+  --bar: rgba(249, 249, 249, 0.82);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000;
+    --card: #1c1c1e;
+    --card2: #2c2c2e;
+    --fg: #ffffff;
+    --muted: #98989f;
+    --sep: #38383a;
+    --fill: rgba(118, 118, 128, 0.18);
+    --fill2: rgba(118, 118, 128, 0.26);
+    --tint: #0a84ff;
+    --tint-fill: #0071e3;
+    --red: #ff453a;
+    --green: #30d158;
+    --bar: rgba(22, 22, 24, 0.8);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --card: #1c1c1e;
+  --card2: #2c2c2e;
+  --fg: #ffffff;
+  --muted: #98989f;
+  --sep: #38383a;
+  --fill: rgba(118, 118, 128, 0.18);
+  --fill2: rgba(118, 118, 128, 0.26);
+  --tint: #0a84ff;
+  --tint-fill: #0071e3;
+  --red: #ff453a;
+  --green: #30d158;
+  --bar: rgba(22, 22, 24, 0.8);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Hebrew", "Heebo", system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-card2: var(--card2);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-sep: var(--sep);
+  --color-fill: var(--fill);
+  --color-fill2: var(--fill2);
+  --color-tint: var(--tint);
+  --color-tint-fill: var(--tint-fill);
+  --color-red: var(--red);
+  --color-green: var(--green);
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+.glass {
+  background: var(--bar);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+.gutter {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
