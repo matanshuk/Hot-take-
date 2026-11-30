@@ -5,8 +5,10 @@
 import { URL_, TOKEN, redis } from './_redis.js'
 import { isAdminSession } from './_admin.js'
 
-const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes'])
-const DELETABLE = new Set(['players', 'dilemmas', 'notes'])
+const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes', 'review'])
+const DELETABLE = new Set(['players', 'dilemmas', 'notes', 'review'])
+// everyone reads these (approved questions join the app), only the admin writes or deletes
+const ADMIN_WRITE = new Set(['review'])
 // anyone can add to these, but only the admin (header x-session) can read or delete them
 const PRIVATE = new Set(['events', 'notes'])
 const admin = (req) => isAdminSession((req.headers || {})['x-session'])
@@ -38,6 +40,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
       const { c, id, data } = body
+      if (ADMIN_WRITE.has(c) && !(await admin(req))) return res.status(403).json({ error: 'admin only' })
       if (!COLLECTIONS.has(c) || !ID.test(String(id)) || !data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'bad row' })
       const json = JSON.stringify(data)
       if (json.length > MAX_ROW) return res.status(413).json({ error: 'row too big' })
@@ -49,7 +52,7 @@ export default async function handler(req, res) {
       const c = String(q.c || '')
       const id = String(q.id || '')
       if (!DELETABLE.has(c) || !ID.test(id)) return res.status(400).json({ error: 'not allowed' })
-      if (PRIVATE.has(c) && !(await admin(req))) return res.status(403).json({ error: 'admin only' })
+      if ((PRIVATE.has(c) || ADMIN_WRITE.has(c)) && !(await admin(req))) return res.status(403).json({ error: 'admin only' })
       await redis('HDEL', 'c:' + c, id)
       return res.status(200).json({ ok: true })
     }

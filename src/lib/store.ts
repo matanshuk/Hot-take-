@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { AXES, MOVED_TO_BANK } from '@/data/banks'
+import { CANDIDATES } from '@/data/candidates'
 import { LANG, t } from './i18n'
 import { ON_WEB, httpDb } from './httpdb'
 import type { Convinced, Dilemma, Player, Rating, Scores, Trial } from './logic'
@@ -28,6 +29,8 @@ export type Duel = { id: string; from: string; qs: string[]; a: Record<string, n
 /** A friend's answers to a challenge. */
 /** A tester's note on one question: what's wrong with it. */
 export type Note = { id: string; q: string; tags: string[]; text: string; name: string; lang: string; vid: string; at: number }
+/** The owner's decision on a researched candidate question; he/en hold an edited wording. */
+export type Review = { id: string; s: 'new' | 'ok' | 'drop'; he?: string; en?: string; at: number }
 export type Reply = { id: string; cid: string; name: string; a: Record<string, number>; vid: string; at: number }
 
 /** Something worth counting for the launch test: an open, a share, a click on a pack that isn't for sale yet... */
@@ -156,6 +159,11 @@ function cleanNote(id: string, d: any): Note | null {
   const tags = Array.isArray(d.tags) ? d.tags.filter((x: any) => typeof x === 'string').map((x: string) => x.slice(0, 30)).slice(0, 6) : []
   return { id, q: d.q.slice(0, 41), tags, text: typeof d.text === 'string' ? d.text.slice(0, 600) : '', name: typeof d.name === 'string' ? d.name.slice(0, 20) : '', lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : 'he', vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
 }
+function cleanReview(id: string, d: any): Review | null {
+  if (!d || !['new', 'ok', 'drop'].includes(d.s)) return null
+  const txt = (x: any) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 200) : undefined)
+  return { id, s: d.s, he: txt(d.he), en: txt(d.en), at: Number(d.at) || 0 }
+}
 function cleanReply(id: string, d: any): Reply | null {
   if (!d || typeof d.cid !== 'string' || typeof d.name !== 'string') return null
   return { id, cid: d.cid.slice(0, 40), name: d.name.slice(0, 20), a: cleanAnswers(d.a), vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
@@ -259,6 +267,7 @@ export function useStore() {
   const [duels, setDuels] = useState<Duel[]>(() => readLS<Duel>(LS_DU))
   const [replies, setReplies] = useState<Reply[]>(() => readLS<Reply>(LS_RE))
   const [notes, setNotes] = useState<Note[]>(() => readLS<Note>(LS_NO))
+  const [reviews, setReviews] = useState<Review[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -290,6 +299,12 @@ export function useStore() {
         unsubs.push(
           d.collection('trials').onSnapshot(
             (s: any) => setTrials(s.docs.map((x: any) => cleanTrial(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('review').onSnapshot(
+            (s: any) => setReviews(s.docs.map((x: any) => cleanReview(x.id, x.data())).filter(Boolean)),
             () => {},
           ),
         )
@@ -554,6 +569,31 @@ export function useStore() {
     [db],
   )
 
+  /** Owner only (the server checks): approve / drop / edit a researched question, or reset it with null. */
+  const setReview = useCallback(
+    async (id: string, row: Omit<Review, 'id'> | null) => {
+      setReviews((cur) => [...cur.filter((x) => x.id !== id), ...(row ? [{ id, ...row }] : [])])
+      if (!db) return
+      try {
+        if (row) await db.collection('review').doc(id).set(JSON.parse(JSON.stringify(row)))
+        else await db.collection('review').doc(id).delete()
+      } catch {
+        flash(t('השמירה נכשלה. נסה שוב בעוד רגע.'))
+      }
+    },
+    [db],
+  )
+  // approved candidates join every group's pool, in the viewer's language
+  const approved = useMemo(() => {
+    const by = new Map(reviews.map((r) => [r.id, r]))
+    return CANDIDATES.flatMap((c): Dilemma[] => {
+      const r = by.get(c.id)
+      if (r?.s !== 'ok') return []
+      const text = LANG === 'he' ? (r.he ?? c.he) : LANG === 'en' ? (r.en ?? c.en) : ''
+      return text ? [{ key: 'c' + c.id, cat: c.cat, text, w: c.w, global: true }] : []
+    })
+  }, [reviews])
+
   const addReply = useCallback(
     async (row: Reply) => {
       setReplies((cur) => {
@@ -573,5 +613,5 @@ export function useStore() {
     [db],
   )
 
-  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), allDilemmas: dilemmas, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  return { players: players.filter(inGroup), allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }

@@ -68,7 +68,7 @@ function collection(name: string, order?: string): any {
     },
     doc: (id: string) => ({
       async set(body: Record<string, unknown>) {
-        const r = await fetch('/api/db', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ c: name, id, data: body }) })
+        const r = await fetch('/api/db', { method: 'POST', headers: { 'content-type': 'application/json', ...auth() }, body: JSON.stringify({ c: name, id, data: body }) })
         if (!r.ok) throw new Error('db ' + r.status)
         const rows = (cache.get(name) ?? []).filter((x) => x.id !== id)
         cache.set(name, [...rows, { id, data: body }])

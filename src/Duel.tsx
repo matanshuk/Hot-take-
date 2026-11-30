@@ -879,6 +879,13 @@ function Metrics({ store, go }: { store: Store; go: Go }) {
     <Page>
       <BackButton label={t('דילמות')} onClick={() => go({ k: 'dilemmas' })} />
       <LargeTitle title={t('מדדי הבדיקה')} sub={store.db ? t('מכל מי שנכנס לאפליקציה.') : t('רק מהמכשיר הזה (אין חיבור למסד נתונים משותף).')} />
+      <button type="button" onClick={() => go({ k: 'review' })} className="flex items-center gap-3 rounded-[20px] bg-card px-4 py-3 text-start active:bg-fill2">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-semibold">{t('שאלות מחקר השוק לאישור')}</span>
+          <span className="block text-[13px] text-muted">{t('לאשר, למחוק או לנסח מחדש. מה שמאשרים נכנס לאפליקציה לכולם.')}</span>
+        </span>
+        <ChevronFwd className="size-5 shrink-0 text-muted" />
+      </button>
       <NotesList store={store} />
       <UserDilemmas store={store} />
       <Group label={t('חוזרים?')} foot={t('היעד: 30% מהקבוצות חוזרות תוך שבועיים.')}>

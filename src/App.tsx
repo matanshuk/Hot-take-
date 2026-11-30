@@ -13,6 +13,7 @@ import { Gauge } from '@/components/Gauge'
 import { ON_WEB } from '@/lib/httpdb'
 import { accountName, clientId, isAdmin, loadGoogle, signInWithGoogle, signOut, signedIn, syncAccount } from '@/lib/account'
 import { DuelAnswer, DuelHome, DuelNew, DuelView, MetricsScreen } from './Duel'
+import { ReviewScreen } from './Review'
 
 // arrows that point forward/back in the reading direction
 export const ChevronFwd = isRTL ? ChevronL : ChevronR
@@ -36,6 +37,7 @@ type Screen =
   | { k: 'metrics' }
   | { k: 'shared'; ids: string[] }
   | { k: 'groupSettings' }
+  | { k: 'review' }
   | { k: 'debate'; ids: string[]; solo?: string; mode: Mode; cats: string[]; couple?: boolean }
 
 // the app's address, for invite links (inside claude.ai the page itself runs on another address)
@@ -115,6 +117,7 @@ export default function App() {
     try {
       const q = new URLSearchParams(location.search)
       if (q.has('metrics') || location.hash === '#metrics') return { k: 'metrics' }
+      if (q.has('review')) return { k: 'review' }
       const m = location.hash.match(/^#c-([A-Za-z0-9]{4,40})$/)
       const c = m ? m[1] : q.get('c')
       if (c && /^[A-Za-z0-9]{4,40}$/.test(c)) return { k: 'duelAnswer', id: c }
@@ -216,6 +219,7 @@ export default function App() {
           {screen.k === 'duelView' && <DuelView id={screen.id} fresh={screen.fresh} store={store} go={go} />}
           {screen.k === 'duelAnswer' && <DuelAnswer id={screen.id} store={store} go={go} />}
           {screen.k === 'metrics' && <MetricsScreen store={store} go={go} />}
+          {screen.k === 'review' && <ReviewScreen store={store} go={go} />}
           {screen.k === 'shared' && <SharedScreen ids={screen.ids} store={store} go={go} />}
           {screen.k === 'groupSettings' && <GroupSettingsScreen store={store} go={go} />}
           {screen.k === 'pick' && (
@@ -813,7 +817,9 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
   // quick profile first (12), then the other 18 for whoever wants a sharper hexagon.
   // "skip" = finishing a quick profile later: only the dilemmas this player hasn't answered.
   const rest = !!skip
-  const order = useMemo(() => (skip ? moreQuestions(skip) : [...shuffle(QUICK), ...shuffle(QUIZ.slice(QUICK_N))]), [skip])
+  // picked once: the shared db refreshes every few seconds and hands us a new answers object, which used to
+  // reshuffle the list mid-quiz, so the question on screen jumped ("skipped") on its own
+  const [order] = useState(() => (skip ? moreQuestions(skip) : [...shuffle(QUICK), ...shuffle(QUIZ.slice(QUICK_N))]))
   const [idx, setIdx] = useState(0)
   const [ans, setAns] = useState<Record<string, number>>({})
   const [confirmExit, setConfirmExit] = useState(false)
@@ -1525,7 +1531,7 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
       const cur = store.players.find((x) => x.id === pid)
       if (cur) store.addPlayer(withAnswer(cur, r.d.key, v, all))
     }
-    const qi = r.d.custom ? -1 : Number(r.d.key.slice(1))
+    const qi = r.d.custom || r.d.global ? -1 : Number(r.d.key.slice(1))
     const rows = Object.entries(conv).map(([pid, value]) => ({ pid, qi, key: r.d.key, value, at: Date.now() }))
     if (rows.length) store.addConvinced(rows)
     if (stars) store.addRating(r.d.key, stars)
@@ -1836,8 +1842,9 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
         </button>
       </form>
 
-      <Group label={t('של החבורה ({n})', { n: store.dilemmas.length })} foot={store.dilemmas.length ? undefined : t('עוד לא נוספו דילמות. הראשונה שתוסיפו תיכנס לתור הבא.')}>
+      <Group label={t('של החבורה ({n})', { n: store.dilemmas.filter((d) => !d.global).length })} foot={store.dilemmas.some((d) => !d.global) ? undefined : t('עוד לא נוספו דילמות. הראשונה שתוסיפו תיכנס לתור הבא.')}>
         {store.dilemmas
+          .filter((d) => !d.global)
           .slice()
           .reverse()
           .map((d, i, arr) => (
