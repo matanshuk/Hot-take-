@@ -330,4 +330,10 @@ export const EN_UI: Record<string, string> = {
   "מאיפה הגיעו": "Where visitors came from",
   "לפי התג src בקישור, למשל ?src=tiktok.": "From the src tag in the link, e.g. ?src=tiktok.",
   "בלי תג": "No tag",
+  "ההתחברות נכשלה. נסה שוב.": "Sign-in failed. Try again.",
+  "החבורות שלך שמורות בחשבון Google של {name}": "Your groups are saved to {name}'s Google account",
+  "החבורות שלך שמורות בחשבון Google": "Your groups are saved to your Google account",
+  "התנתקות": "Sign out",
+  "רוצה לחזור לחבורות שלך מכל טלפון? שמור אותן עם Google. לא חובה.": "Want your groups on any phone? Save them with Google. Optional.",
+  "מדיניות פרטיות": "Privacy policy",
 }

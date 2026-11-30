@@ -2,30 +2,13 @@
 // Storage: Upstash Redis (Vercel → Storage → add "Upstash for Redis"; it sets the env vars below).
 // One Redis hash per collection: key "c:<collection>", field = row id, value = the row as JSON.
 
-// Vercel can add a custom prefix to these names (e.g. STORAGE_KV_REST_API_URL), so accept any prefix.
-const envEnding = (...ends) => {
-  for (const end of ends) {
-    if (process.env[end]) return process.env[end]
-    const k = Object.keys(process.env).find((n) => n.endsWith('_' + end))
-    if (k) return process.env[k]
-  }
-  return undefined
-}
-const URL_ = envEnding('KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL')
-const TOKEN = envEnding('KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN')
+import { URL_, TOKEN, redis } from './_redis.js'
 
 const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies'])
 const DELETABLE = new Set(['players', 'dilemmas'])
 const ID = /^[A-Za-z0-9_-]{1,60}$/
 const MAX_ROW = 8000 // bytes of JSON per row
 const MAX_ROWS = 50000 // per collection
-
-async function redis(...cmd) {
-  const r = await fetch(URL_, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(cmd) })
-  const j = await r.json()
-  if (!r.ok || j.error) throw new Error(j.error || 'redis ' + r.status)
-  return j.result
-}
 
 export default async function handler(req, res) {
   res.setHeader('cache-control', 'no-store')

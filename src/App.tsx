@@ -11,6 +11,7 @@ import { LANG, LANGS, isRTL, joinNames, setLang, t } from '@/lib/i18n'
 import { Avatar, Radar } from '@/components/Radar'
 import { Gauge } from '@/components/Gauge'
 import { ON_WEB } from '@/lib/httpdb'
+import { accountName, clientId, loadGoogle, signInWithGoogle, signOut, signedIn, syncAccount } from '@/lib/account'
 import { DuelAnswer, DuelHome, DuelNew, DuelView, MetricsScreen } from './Duel'
 
 // arrows that point forward/back in the reading direction
@@ -314,8 +315,10 @@ function GroupLinkCard({ names }: { names: string[] }) {
   const [msg, setMsg] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const others = knownGroups().filter((g) => g.id !== GROUP)
+  const [, setTick] = useState(0)
   useEffect(() => {
     if (names.length) nameGroup(names.slice(0, 4).join(', '))
+    syncAccount().then(() => setTick((x) => x + 1))
   }, [names.join('|')])
   return (
     <Group label={t('הקישור של החבורה')} foot={t('כל מי שפותח את הקישור מצטרף לחבורה ומופיע כאן. שמור אותו כדי לחזור לפרופילים מכל טלפון.')}>
@@ -338,6 +341,7 @@ function GroupLinkCard({ names }: { names: string[] }) {
           </span>
         </button>
         {msg && <span className="text-center text-[13px] text-muted">{msg}</span>}
+        <GoogleSave empty={names.length === 0} onChange={() => setTick((x) => x + 1)} />
         <button type="button" onClick={() => setOpen(!open)} className="self-start text-[15px] text-tint">
           {others.length ? t('חבורות אחרות שלך ({n})', { n: others.length }) : t('לפתוח חבורה נוספת')}
         </button>
@@ -356,6 +360,69 @@ function GroupLinkCard({ names }: { names: string[] }) {
         )}
       </div>
     </Group>
+  )
+}
+
+/** Optional: keep your groups on your Google account, so any phone gets them back. Hidden until the site has a Google client id. */
+function GoogleSave({ empty, onChange }: { empty: boolean; onChange: () => void }) {
+  const [cid, setCid] = useState('')
+  const [signed, setSigned] = useState(signedIn())
+  const [err, setErr] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    clientId().then(setCid)
+  }, [])
+  useEffect(() => {
+    if (!cid || signed || !box.current) return
+    let gone = false
+    loadGoogle().then((ok) => {
+      const g = (window as any).google?.accounts?.id
+      if (!ok || !g || gone || !box.current) return
+      g.initialize({
+        client_id: cid,
+        callback: async (r: { credential?: string }) => {
+          setErr(null)
+          const groups = r.credential ? await signInWithGoogle(r.credential) : null
+          if (!groups) return setErr(t('ההתחברות נכשלה. נסה שוב.'))
+          // a fresh phone with an empty group: jump straight to your most recent saved group
+          const other = groups.find((x) => x.id !== GROUP)
+          if (empty && other) return switchGroup(other.id)
+          setSigned(true)
+          onChange()
+        },
+      })
+      g.renderButton(box.current, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: LANG, width: 280 })
+    })
+    return () => {
+      gone = true
+    }
+  }, [cid, signed])
+  if (!cid) return null
+  if (signed)
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl bg-green/10 px-3 py-2.5 text-[14px]">
+        <span className="min-w-0">{accountName() ? t('החבורות שלך שמורות בחשבון Google של {name}', { name: accountName()! }) : t('החבורות שלך שמורות בחשבון Google')}</span>
+        <button
+          type="button"
+          className="shrink-0 text-tint"
+          onClick={async () => {
+            await signOut()
+            setSigned(false)
+          }}
+        >
+          {t('התנתקות')}
+        </button>
+      </div>
+    )
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-sep/70 px-3 py-3 text-center">
+      <span className="text-[14px] text-muted">{t('רוצה לחזור לחבורות שלך מכל טלפון? שמור אותן עם Google. לא חובה.')}</span>
+      <div ref={box} className="min-h-[44px]" />
+      {err && <span className="text-[13px] text-red">{err}</span>}
+      <a href="/privacy.html" target="_blank" rel="noopener" className="text-[12px] text-muted underline">
+        {t('מדיניות פרטיות')}
+      </a>
+    </div>
   )
 }
 

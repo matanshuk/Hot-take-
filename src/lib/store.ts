@@ -211,6 +211,20 @@ export function switchGroup(id?: string) {
   rememberGroup(g)
   location.reload()
 }
+/** Adds groups saved on the account (from another phone) to this device's list. */
+export function mergeKnownGroups(list: KnownGroup[]) {
+  try {
+    const m = new Map<string, KnownGroup>()
+    for (const g of [...knownGroups(), ...list]) {
+      if (!g || !GID.test(g.id)) continue
+      const prev = m.get(g.id)
+      m.set(g.id, prev ? { id: g.id, at: Math.max(prev.at, g.at || 0), names: g.names || prev.names } : g)
+    }
+    localStorage.setItem(LS_GS, JSON.stringify([...m.values()].sort((a, b) => b.at - a.at).slice(0, 20)))
+  } catch {
+    /* storage blocked */
+  }
+}
 export const nameGroup = (names: string) => rememberGroup(GROUP, names)
 const inGroup = (x: { g?: string }) => (x.g ?? 'main') === GROUP
 
