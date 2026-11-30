@@ -731,6 +731,62 @@ export function PackDoors({ store }: { store: Store }) {
 
 /* ---------- launch-test numbers ---------- */
 
+/** Every dilemma people wrote, in all groups. "Agreed" = the writer allowed adding it to the app. */
+function UserDilemmas({ store }: { store: Store }) {
+  const [onlyOk, setOnlyOk] = useState(true)
+  const [all, setAll] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const list = [...store.allDilemmas].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+  const okN = list.filter((d) => d.ok).length
+  const rows = onlyOk ? list.filter((d) => d.ok) : list
+  const shown = all ? rows : rows.slice(0, 15)
+  const chip = (on: boolean, label: string, click: () => void) => (
+    <button type="button" onClick={click} aria-pressed={on} className={'rounded-full px-3 py-1.5 text-[14px] font-medium ' + (on ? 'bg-tint-fill text-white' : 'bg-fill2')}>
+      {label}
+    </button>
+  )
+  return (
+    <Group label={t('דילמות שמשתמשים כתבו ({n})', { n: list.length })} foot={t('"אישר" = הכותב סימן שמותר להוסיף את הדילמה לאפליקציה לכולם.')}>
+      <div className="flex gap-2 border-b border-sep/70 px-4 py-3">
+        {chip(onlyOk, t('אישרו ({n})', { n: okN }), () => setOnlyOk(true))}
+        {chip(!onlyOk, t('כולן ({n})', { n: list.length }), () => setOnlyOk(false))}
+      </div>
+      {!rows.length && <div className="px-4 py-3 text-[15px] text-muted">{onlyOk ? t('עוד אף אחד לא אישר.') : t('עוד לא נכתבו דילמות.')}</div>}
+      {shown.map((d) => (
+        <div key={d.key} className="flex flex-col gap-1.5 border-b border-sep/70 px-4 py-3 last:border-0">
+          <p className="text-[15px] leading-snug font-semibold">{d.text}</p>
+          <div className="flex items-center justify-between gap-3 text-[12px] text-muted">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className={'rounded-full px-2 py-0.5 font-semibold ' + (d.ok ? 'bg-green/12 text-green' : 'bg-fill2')}>{d.ok ? t('אישר') : t('בלי אישור')}</span>
+              {[catName(d.cat), d.author, d.createdAt ? new Date(d.createdAt).toLocaleDateString(LANG === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'numeric' }) : ''].filter(Boolean).join(' · ')}
+            </span>
+            <button
+              type="button"
+              className="flex shrink-0 items-center gap-1 text-[13px] text-tint"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(d.text)
+                  setCopied(d.key)
+                  setTimeout(() => setCopied(null), 1500)
+                } catch {
+                  /* clipboard blocked */
+                }
+              }}
+            >
+              {copied === d.key ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied === d.key ? t('הועתק') : t('העתקה')}
+            </button>
+          </div>
+        </div>
+      ))}
+      {rows.length > 15 && !all && (
+        <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-3 text-start text-[15px] text-tint">
+          {t('להציג את כל {n}', { n: rows.length })}
+        </button>
+      )}
+    </Group>
+  )
+}
+
 /** Testers' notes on questions, newest first. "Handled" deletes one. */
 function NotesList({ store }: { store: Store }) {
   const [all, setAll] = useState(false)
@@ -824,6 +880,7 @@ function Metrics({ store, go }: { store: Store; go: Go }) {
       <BackButton label={t('דילמות')} onClick={() => go({ k: 'dilemmas' })} />
       <LargeTitle title={t('מדדי הבדיקה')} sub={store.db ? t('מכל מי שנכנס לאפליקציה.') : t('רק מהמכשיר הזה (אין חיבור למסד נתונים משותף).')} />
       <NotesList store={store} />
+      <UserDilemmas store={store} />
       <Group label={t('חוזרים?')} foot={t('היעד: 30% מהקבוצות חוזרות תוך שבועיים.')}>
         {stat(t('מבקרים'), visitors.size)}
         {stat(t('חזרו ביום אחר'), back, pct(back, visitors.size))}

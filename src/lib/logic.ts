@@ -134,7 +134,7 @@ export const EXAMPLES: Omit<Player, 'id' | 'createdAt'>[] = [
 
 /* ---------- dilemmas: built-in bank + ones the group adds ---------- */
 
-export type Dilemma = { key: string; cat: string; text: string; w: Weights; author?: string; custom?: boolean; createdAt?: number; g?: string }
+export type Dilemma = { key: string; cat: string; text: string; w: Weights; author?: string; custom?: boolean; createdAt?: number; g?: string; ok?: boolean }
 export type Rating = { id: string; key: string; stars: number; at: number }
 
 /** Every built-in dilemma ever, retired ones included: old answers to them still shape a profile. */

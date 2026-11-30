@@ -106,6 +106,8 @@ function cleanDilemma(id: string, d: any): Dilemma | null {
     custom: true,
     createdAt: Number(d.createdAt) || 0,
     ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}),
+    // the writer agreed that the app's owner may add it to the app for everyone
+    ...(d.ok === true ? { ok: true } : {}),
   }
 }
 function cleanRating(id: string, d: any): Rating | null {
@@ -399,7 +401,7 @@ export function useStore() {
   )
 
   const addDilemma = useCallback(
-    async (d: { text: string; cat: string; w: Dilemma['w']; author?: string }) => {
+    async (d: { text: string; cat: string; w: Dilemma['w']; author?: string; ok?: boolean }) => {
       const id = newId()
       const body = { ...d, createdAt: Date.now(), g: GROUP }
       const local = cleanDilemma(id, body)!
@@ -571,5 +573,5 @@ export function useStore() {
     [db],
   )
 
-  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), allDilemmas: dilemmas, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }

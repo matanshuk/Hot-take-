@@ -1729,6 +1729,7 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
   const [w, setW] = useState<Partial<Record<string, 1 | -1>>>({})
   const [confirm, setConfirm] = useState<string | null>(null)
   const [justAdded, setJustAdded] = useState(false)
+  const [ok, setOk] = useState(false)
   const stats = useMemo(() => ratingStats(store.ratings), [store.ratings])
   const all = [...store.dilemmas, ...BUILTIN]
   const top = all
@@ -1738,9 +1739,10 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
 
   const submit = () => {
     if (!text.trim()) return
-    store.addDilemma({ text: text.trim(), cat, w: w as Dilemma['w'], author: author || undefined })
+    store.addDilemma({ text: text.trim(), cat, w: w as Dilemma['w'], author: author || undefined, ...(ok ? { ok: true } : {}) })
     setText('')
     setW({})
+    setOk(false)
     setJustAdded(true)
     setTimeout(() => setJustAdded(false), 2500)
   }
@@ -1812,6 +1814,14 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
             </div>
           </Group>
         )}
+
+        <label htmlFor="dil-ok" className="flex cursor-pointer items-start gap-3 rounded-[20px] bg-card p-4">
+          <input id="dil-ok" type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--tint-fill)]" />
+          <span className="text-[15px] leading-snug">
+            {t('אני מאשר להוסיף את הדילמה הזו לאפליקציה, כדי שגם אחרים יענו עליה')}
+            <span className="mt-0.5 block text-[13px] text-muted">{t('לא חובה. אם תאשר, ייתכן שננסח אותה קצת אחרת, ולא נציג את השם שלך.')}</span>
+          </span>
+        </label>
 
         <button type="submit" disabled={!text.trim()} className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-tint-fill text-[17px] font-semibold text-white transition active:scale-[0.98] disabled:bg-fill2 disabled:text-muted">
           {justAdded ? (
@@ -1886,7 +1896,7 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
           ))}
         </Group>
       )}
-      <TestCard store={store} />
+      {isAdmin() && <TestCard store={store} />}
       {isAdmin() && (
         <button type="button" onClick={() => go({ k: 'metrics' })} className="flex items-center justify-center gap-1.5 text-[15px] text-tint">
           <BarChart3 className="size-4" /> {t('מדדי הבדיקה')}
