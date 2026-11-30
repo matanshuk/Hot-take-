@@ -12,7 +12,7 @@
 import crypto from 'node:crypto'
 import { URL_, TOKEN, redis } from './_redis.js'
 
-const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || ''
+const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '1094319315285-1fuj9bj32fp1s0ol8074h5s49gklr4o2.apps.googleusercontent.com'
 const GID = /^[A-Za-z0-9]{4,40}$/
 const YEAR = 60 * 60 * 24 * 365
 
