@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import confetti from 'canvas-confetti'
-import { Check, Copy, ChevronLeft as ChevronL, ChevronRight as ChevronR, CircleHelp, Crosshair, Eye, FlaskConical, Flame, Heart, MessageSquarePlus, Plus, Share2, Star, Swords, Trash2, UserPlus, Users, Globe, BarChart3, Volume2, VolumeX, X } from 'lucide-react'
+import { Check, Circle, CircleCheck, Send, Settings, Copy, ChevronLeft as ChevronL, ChevronRight as ChevronR, CircleHelp, Crosshair, Eye, FlaskConical, Flame, Heart, MessageSquarePlus, Plus, Share2, Star, Swords, Trash2, UserPlus, Users, Globe, BarChart3, Volume2, VolumeX, X } from 'lucide-react'
 import * as sfx from '@/lib/sfx'
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { AXES } from '@/data/banks'
@@ -34,6 +34,8 @@ type Screen =
   | { k: 'duelView'; id: string; fresh?: boolean }
   | { k: 'duelAnswer'; id: string }
   | { k: 'metrics' }
+  | { k: 'shared'; ids: string[] }
+  | { k: 'groupSettings' }
   | { k: 'debate'; ids: string[]; solo?: string; mode: Mode; cats: string[]; couple?: boolean }
 
 // the app's address, for invite links (inside claude.ai the page itself runs on another address)
@@ -56,9 +58,15 @@ function lsSet(k: string, v: string) {
 
 /** Opens the phone's share sheet; falls back to copying the link. Returns what happened. */
 export const groupLink = () => (ON_WEB ? `${APP_URL}?lang=${LANG}#g-${GROUP}` : `${APP_URL}#g-${GROUP}`)
-async function shareInvite(): Promise<'shared' | 'copied' | 'failed'> {
-  const text = t('בוא תענה על 12 דילמות (2 דקות), ונגלה על מה אנחנו הכי לא מסכימים 🔥')
-  const APP_URL = groupLink()
+/** A link that opens these profiles for anyone, without joining the group. */
+export const profilesLink = (ids: string[]) => (ON_WEB ? `${APP_URL}?lang=${LANG}#p-${ids.join('.')}` : `${APP_URL}#p-${ids.join('.')}`)
+const PROFILES_HASH = /^#p-([A-Za-z0-9]{4,40}(?:\.[A-Za-z0-9]{4,40}){0,19})$/
+const shareInvite = () => shareLink(t('בוא תענה על 12 דילמות (2 דקות), ונגלה על מה אנחנו הכי לא מסכימים 🔥'), groupLink())
+function shareProfiles(ps: Player[]) {
+  const text = ps.length === 1 ? t('זה הפרופיל של {name}. בוא תראה, ותעשה אחד משלך 🔥', { name: ps[0].name }) : t('הפרופילים של {names}. בוא תראה איפה אתה נופל ביניהם 🔥', { names: joinNames(ps.map((p) => p.name)) })
+  return shareLink(text, profilesLink(ps.map((p) => p.id)))
+}
+async function shareLink(text: string, APP_URL: string): Promise<'shared' | 'copied' | 'failed'> {
   try {
     if (navigator.share) {
       await navigator.share({ title: t('שנוי במחלוקת'), text, url: APP_URL })
@@ -108,6 +116,8 @@ export default function App() {
       const m = location.hash.match(/^#c-([A-Za-z0-9]{4,40})$/)
       const c = m ? m[1] : q.get('c')
       if (c && /^[A-Za-z0-9]{4,40}$/.test(c)) return { k: 'duelAnswer', id: c }
+      const p = location.hash.match(PROFILES_HASH)
+      if (p) return { k: 'shared', ids: p[1].split('.') }
     } catch {
       /* no url */
     }
@@ -118,6 +128,8 @@ export default function App() {
     const on = () => {
       const m = location.hash.match(/^#c-([A-Za-z0-9]{4,40})$/)
       if (m) setScreen({ k: 'duelAnswer', id: m[1] })
+      const p = location.hash.match(PROFILES_HASH)
+      if (p) setScreen({ k: 'shared', ids: p[1].split('.') })
     }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
@@ -144,14 +156,14 @@ export default function App() {
     setScreen(s)
     window.scrollTo({ top: 0 })
   }
-  const tab = screen.k === 'group' || screen.k === 'profile' ? 'group' : screen.k === 'new' || screen.k === 'pick' || screen.k === 'dilemmas' || screen.k === 'duel' ? screen.k : null
+  const tab = screen.k === 'group' || screen.k === 'profile' || screen.k === 'groupSettings' || screen.k === 'shared' ? 'group' : screen.k === 'new' || screen.k === 'pick' || screen.k === 'dilemmas' || screen.k === 'duel' ? screen.k : null
 
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-dvh bg-bg text-fg">
       <AnimatePresence mode="wait">
         <motion.main
-          key={screen.k + ('id' in screen ? screen.id : '')}
+          key={screen.k + ('id' in screen ? screen.id : '') + ('ids' in screen && screen.k === 'shared' ? screen.ids.join('.') : '')}
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
@@ -201,6 +213,8 @@ export default function App() {
           {screen.k === 'duelView' && <DuelView id={screen.id} fresh={screen.fresh} store={store} go={go} />}
           {screen.k === 'duelAnswer' && <DuelAnswer id={screen.id} store={store} go={go} />}
           {screen.k === 'metrics' && <MetricsScreen store={store} go={go} />}
+          {screen.k === 'shared' && <SharedScreen ids={screen.ids} store={store} go={go} />}
+          {screen.k === 'groupSettings' && <GroupSettingsScreen store={store} go={go} />}
           {screen.k === 'pick' && (
             <PickScreen players={players} dilemmas={store.dilemmas} picked={picked} setPicked={setPicked} colorOf={colorOf} onGo={(ids, solo, mode, cats, couple) => {
               store.logEvent('debate_start', ids.slice().sort().join(','))
@@ -493,18 +507,34 @@ function WelcomeScreen({ onStart, onFigures, store }: { onStart: () => void; onF
 
 function GroupScreen({ store, colorOf, go }: { store: Store; colorOf: (id: string) => string; go: Go }) {
   const { players } = store
+  // null: normal list. An array: picking which profiles to send.
+  const [sel, setSel] = useState<string[] | null>(null)
+  const names = players.map((p) => p.name)
+  useEffect(() => {
+    if (names.length) nameGroup(names.slice(0, 4).join(', '))
+  }, [names.join('|')])
+  useEffect(() => {
+    syncAccount()
+  }, [])
+  const toggle = (id: string) => setSel((s) => (s ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : s))
+  const chosen = sel ? players.filter((p) => sel.includes(p.id)) : []
   return (
     <Page>
       <LargeTitle
         title={t('החבורה')}
         sub={players.length ? t('{n} שחקנים', { n: players.length }) : t('כל אחד עונה על השאלון ומקבל פרופיל')}
         action={
-          <button type="button" onClick={() => go({ k: 'new' })} className="grid size-11 shrink-0 place-items-center rounded-full bg-tint-fill text-white shadow-sm active:scale-95" aria-label={t('הוספת שחקן')}>
-            <Plus className="size-6" strokeWidth={2.6} />
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button type="button" onClick={() => go({ k: 'groupSettings' })} className="grid size-11 place-items-center rounded-full bg-card text-muted shadow-sm active:scale-95" aria-label={t('הקישור, שמירה וחבורות אחרות')}>
+              <Settings className="size-[22px]" />
+            </button>
+            <button type="button" onClick={() => go({ k: 'new' })} className="grid size-11 place-items-center rounded-full bg-tint-fill text-white shadow-sm active:scale-95" aria-label={t('הוספת שחקן')}>
+              <Plus className="size-6" strokeWidth={2.6} />
+            </button>
+          </div>
         }
       />
-      {players.length >= 2 && (
+      {players.length >= 2 && !sel && (
         <button type="button" onClick={() => go({ k: 'pick' })} className="flex items-center gap-4 rounded-[20px] bg-card p-4 text-start transition active:scale-[0.99] active:bg-fill2">
           <span className="grid size-14 shrink-0 place-items-center rounded-[14px] bg-[#ff9500] text-white">
             <Flame className="size-8" strokeWidth={2.2} />
@@ -517,27 +547,49 @@ function GroupScreen({ store, colorOf, go }: { store: Store; colorOf: (id: strin
         </button>
       )}
       {players.length ? (
-        <Group label={t('שחקנים')}>
-          {players.map((p) => (
-            <Row key={p.id} onClick={() => go({ k: 'profile', id: p.id })}>
-              <Avatar scores={p.scores} color={colorOf(p.id)} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[17px] font-semibold">
-                  {p.name}
-                  {p.example && <span className="ms-2 rounded-full bg-fill2 px-2 py-0.5 align-middle text-[11px] font-semibold text-muted">{t('דוגמה')}</span>}
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-3 px-4">
+            <h2 className="text-[13px] font-medium text-muted">{sel ? t('סמנו את מי לשלוח') : t('שחקנים')}</h2>
+            <button type="button" onClick={() => setSel(sel ? null : [])} className="flex items-center gap-1.5 text-[15px] text-tint">
+              {sel ? (
+                t('ביטול')
+              ) : (
+                <>
+                  <Send className="size-4" /> {t('שליחת פרופילים')}
+                </>
+              )}
+            </button>
+          </div>
+          <div className="overflow-hidden rounded-[20px] bg-card">
+            {players.map((p, i) => (
+              <Row key={p.id} onClick={sel ? () => toggle(p.id) : () => go({ k: 'profile', id: p.id })} last={!!sel && i === players.length - 1}>
+                <Avatar scores={p.scores} color={colorOf(p.id)} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[17px] font-semibold">
+                    {p.name}
+                    {p.example && <span className="ms-2 rounded-full bg-fill2 px-2 py-0.5 align-middle text-[11px] font-semibold text-muted">{t('דוגמה')}</span>}
+                  </div>
+                  <div className="truncate text-[15px] text-muted">{archetype(p.scores).title}</div>
                 </div>
-                <div className="truncate text-[15px] text-muted">{archetype(p.scores).title}</div>
-              </div>
-              <ChevronFwd className="size-5 shrink-0 text-muted/60" />
-            </Row>
-          ))}
-          <Row onClick={() => go({ k: 'new' })} last>
-            <span className="grid size-11 place-items-center rounded-full bg-tint/12 text-tint">
-              <Plus className="size-5" strokeWidth={2.6} />
-            </span>
-            <span className="text-[17px] text-tint">{t('הוספת שחקן')}</span>
-          </Row>
-        </Group>
+                {sel ? sel.includes(p.id) ? <CircleCheck className="size-6 shrink-0 text-tint" /> : <Circle className="size-6 shrink-0 text-muted/50" /> : <ChevronFwd className="size-5 shrink-0 text-muted/60" />}
+              </Row>
+            ))}
+            {!sel && (
+              <Row onClick={() => go({ k: 'new' })} last>
+                <span className="grid size-11 place-items-center rounded-full bg-tint/12 text-tint">
+                  <Plus className="size-5" strokeWidth={2.6} />
+                </span>
+                <span className="text-[17px] text-tint">{t('הוספת שחקן')}</span>
+              </Row>
+            )}
+          </div>
+          {sel && (
+            <div className="flex flex-col gap-2 pt-2">
+              <SendProfiles players={chosen} store={store} primary label={chosen.length ? t('שליחת {n} פרופילים', { n: chosen.length }) : t('סמנו לפחות אחד')} onSent={() => setTimeout(() => setSel(null), 1500)} />
+              <p className="px-4 text-center text-[13px] text-muted">{t('מי שמקבל את הקישור רואה רק את הפרופילים האלה, ויכול להוסיף אותם לחבורה שלו.')}</p>
+            </div>
+          )}
+        </section>
       ) : (
         <div className="flex flex-col items-center gap-4 rounded-[24px] bg-card px-6 py-10 text-center">
           <span className="grid size-16 place-items-center rounded-full bg-tint/12 text-tint">
@@ -555,26 +607,161 @@ function GroupScreen({ store, colorOf, go }: { store: Store; colorOf: (id: strin
           </button>
         </div>
       )}
-      <GroupLinkCard names={players.map((p) => p.name)} />
-      <Group label={t('כל אחד בטלפון שלו')} foot={store.shared ? t('שלחו לחברים את הקישור. כל אחד עונה אצלו, והפרופיל שלו מופיע כאן אצל כולם.') : t('כרגע הפרופילים נשמרים רק במכשיר הזה.')}>
+      {!sel && (
+        <>
+          <div className="flex flex-col gap-2">
+            <InviteButton store={store} />
+            <p className="px-4 text-center text-[13px] leading-snug text-muted">{store.shared ? t('כל חבר שפותח את הקישור עונה אצלו, ומופיע כאן אצל כולם.') : t('כרגע הפרופילים נשמרים רק במכשיר הזה.')}</p>
+          </div>
+          <button type="button" onClick={() => go({ k: 'duelNew' })} className="flex items-center gap-3 rounded-[20px] bg-card px-4 py-3 text-start transition active:scale-[0.99] active:bg-fill2">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#AF52DE] text-white">
+              <Swords className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1 text-[16px] font-semibold">{t('אתגר חבר: על מה אתם לא מסכימים?')}</span>
+            <ChevronFwd className="size-5 shrink-0 text-muted" />
+          </button>
+        </>
+      )}
+    </Page>
+  )
+}
+
+/** Sends a link to just these profiles (share sheet, or copies it). */
+function SendProfiles({ players, store, label, primary, onSent }: { players: Player[]; store: Store; label: string; primary?: boolean; onSent?: () => void }) {
+  const [msg, setMsg] = useState<string | null>(null)
+  const send = async () => {
+    if (!players.length) return
+    const r = await shareProfiles(players)
+    store.logEvent('profile_share', String(players.length) + ':' + r)
+    if (r === 'copied') setMsg(t('הקישור הועתק. תדביק אותו בוואטסאפ.'))
+    else if (r === 'failed') setMsg(profilesLink(players.map((p) => p.id)))
+    if (r !== 'failed') onSent?.()
+    if (r !== 'shared') setTimeout(() => setMsg(null), 5000)
+  }
+  return (
+    <div className="flex flex-col items-center gap-1">
+      {primary ? (
+        <PrimaryButton onClick={send} disabled={!players.length} className="w-full">
+          <Send className="size-5" /> {label}
+        </PrimaryButton>
+      ) : (
+        <button type="button" onClick={send} className="mt-1 flex items-center gap-2 rounded-full bg-tint/12 px-4 py-2 text-[15px] font-semibold text-tint active:scale-[0.97]">
+          <Send className="size-4" /> {label}
+        </button>
+      )}
+      {msg && <span className="text-center text-[13px] break-all text-muted">{msg}</span>}
+    </div>
+  )
+}
+
+/** Opened from a profiles link (#p-<id>.<id>): see them, add them to your own group. */
+function SharedScreen({ ids, store, go }: { ids: string[]; store: Store; go: Go }) {
+  const found = ids.map((id) => store.allPlayers.find((p) => p.id === id)).filter((p): p is Player => !!p)
+  const [waited, setWaited] = useState(false)
+  const [added, setAdded] = useState<string[]>([])
+  const logRef = useRef(store.logEvent)
+  logRef.current = store.logEvent
+  useEffect(() => {
+    const a = setTimeout(() => setWaited(true), 8000)
+    const b = setTimeout(() => logRef.current('profile_open', String(ids.length)), 2500)
+    return () => {
+      clearTimeout(a)
+      clearTimeout(b)
+    }
+  }, [])
+  const same = (a: Player, b: Player) => a.name === b.name && JSON.stringify(a.scores) === JSON.stringify(b.scores)
+  const inMine = (p: Player) => p.g === GROUP || added.includes(p.id) || store.players.some((m) => same(m, p))
+  const leave = (s: Screen) => {
+    try {
+      history.replaceState(null, '', location.pathname + location.search)
+    } catch {
+      /* no history */
+    }
+    go(s)
+  }
+  const color = (i: number) => COLORS[i % COLORS.length]
+  return (
+    <Page>
+      <BackButton label={t('החבורה שלי')} onClick={() => leave({ k: 'group' })} />
+      <LargeTitle title={found.length === 1 ? t('הפרופיל של {name}', { name: found[0].name }) : t('שלחו לך פרופילים')} sub={found.length ? t('ככה הם רואים את העולם. איפה אתה ביניהם?') : undefined} />
+      {!found.length && (
+        <div className="rounded-[24px] bg-card px-6 py-10 text-center text-[15px] text-muted">
+          {waited ? t('לא מצאנו את הפרופילים האלה. אולי הם נמחקו.') : t('טוען…')}
+        </div>
+      )}
+      {found.length > 1 && (
+        <div className="rounded-[24px] bg-card px-2 py-4">
+          <Radar series={found.map((p, i) => ({ scores: p.scores, color: color(i) }))} />
+          <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 px-3 text-[14px]">
+            {found.map((p, i) => (
+              <span key={p.id} className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full" style={{ background: color(i) }} />
+                {p.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {found.map((p, i) => {
+        const ar = archetype(p.scores)
+        return (
+          <div key={p.id} className="flex flex-col gap-3 rounded-[24px] bg-card p-4">
+            <div className="flex items-center gap-3">
+              <Avatar scores={p.scores} color={color(i)} size={56} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[20px] font-bold">{p.name}</div>
+                <div className="truncate text-[16px] font-semibold" style={{ color: color(i) }}>
+                  {ar.title}
+                </div>
+              </div>
+            </div>
+            {found.length === 1 && <Radar series={[{ scores: p.scores, color: color(i) }]} />}
+            <p className="text-[15px] text-muted">{t('הכי חזק ב{a} וב{b}, הכי פחות ב{c}', { a: ar.top.name, b: ar.second.name, c: ar.low.name })}</p>
+            {inMine(p) ? (
+              <span className="flex items-center gap-1.5 text-[15px] font-semibold text-green">
+                <Check className="size-4" /> {t('נמצא בחבורה שלך')}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const { example: _e, ...rest } = p
+                  void _e
+                  store.addPlayer({ ...rest, id: newId(), g: GROUP, createdAt: Date.now() })
+                  setAdded((a) => [...a, p.id])
+                }}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-tint/12 text-[16px] font-semibold text-tint active:scale-[0.98]"
+              >
+                <UserPlus className="size-5" /> {t('הוספה לחבורה שלי')}
+              </button>
+            )}
+          </div>
+        )
+      })}
+      {found.length > 0 && (
+        <PrimaryButton onClick={() => leave(store.players.length ? { k: 'group' } : { k: 'new' })} className="w-full">
+          {store.players.length ? t('לחבורה שלי') : t('לעשות פרופיל משלי ולהשוות')}
+        </PrimaryButton>
+      )}
+    </Page>
+  )
+}
+
+/** Everything that used to crowd the group page: the group link, Google save, other groups, language. */
+function GroupSettingsScreen({ store, go }: { store: Store; go: Go }) {
+  return (
+    <Page>
+      <BackButton label={t('החבורה')} onClick={() => go({ k: 'group' })} />
+      <LargeTitle title={t('הקישור, שמירה וחבורות אחרות')} />
+      <GroupLinkCard names={store.players.map((p) => p.name)} />
+      <Group label={t('שפה')}>
         <div className="p-3">
-          <InviteButton store={store} />
+          <LangSwitch className="w-fit" />
         </div>
       </Group>
-      <button type="button" onClick={() => go({ k: 'duelNew' })} className="flex items-center gap-4 rounded-[20px] bg-card p-4 text-start transition active:scale-[0.99] active:bg-fill2">
-        <span className="grid size-14 shrink-0 place-items-center rounded-[14px] bg-[#AF52DE] text-white">
-          <Swords className="size-7" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-muted">{t('חדש')}</span>
-          <span className="block text-[18px] leading-tight font-bold">{t('אתגר חבר: על מה אתם לא מסכימים?')}</span>
-        </span>
-        <ChevronFwd className="size-5 shrink-0 text-muted" />
-      </button>
       <button type="button" onClick={() => go({ k: 'welcome' })} className="flex items-center justify-center gap-1.5 text-[15px] text-tint">
         <CircleHelp className="size-4" /> {t('איך זה עובד?')}
       </button>
-      <LangSwitch className="self-center" />
     </Page>
   )
 }
@@ -833,6 +1020,7 @@ function ProfileScreen({ id, store, colorOf, go }: { id: string; store: Store; c
         <p className="text-[15px] text-muted">
           {t('הכי חזק ב{a} וב{b}, הכי פחות ב{c}', { a: ar.top.name, b: ar.second.name, c: ar.low.name })}
         </p>
+        <SendProfiles players={[p]} store={store} label={t('שליחת הפרופיל')} />
       </header>
       <div className="rounded-[24px] bg-card px-2 py-4">
         <Radar series={[{ scores: p.scores, color: colorOf(p.id) }]} />
