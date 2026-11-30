@@ -159,6 +159,14 @@ function cleanReply(id: string, d: any): Reply | null {
   return { id, cid: d.cid.slice(0, 40), name: d.name.slice(0, 20), a: cleanAnswers(d.a), vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
 }
 
+function adminView() {
+  try {
+    return localStorage.getItem('mahloket-admin') === '1' && !!localStorage.getItem('mahloket-session')
+  } catch {
+    return false
+  }
+}
+
 /* ---------- groups: each group of friends sees only its own profiles ---------- */
 
 const GID = /^[A-Za-z0-9]{4,40}$/
@@ -283,7 +291,8 @@ export function useStore() {
             () => {},
           ),
         )
-        unsubs.push(
+        // only the admin may read these; everyone else would just get refused
+        if (adminView()) unsubs.push(
           d.collection('events').onSnapshot(
             (s: any) => setEvents(s.docs.map((x: any) => cleanEvent(x.id, x.data())).filter(Boolean)),
             () => {},
@@ -301,7 +310,8 @@ export function useStore() {
             () => {},
           ),
         )
-        unsubs.push(
+        // only the admin may read these; everyone else would just get refused
+        if (adminView()) unsubs.push(
           d.collection('notes').onSnapshot(
             (s: any) => setNotes(s.docs.map((x: any) => cleanNote(x.id, x.data())).filter(Boolean)),
             () => {},

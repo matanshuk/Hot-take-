@@ -11,7 +11,7 @@ import { LANG, LANGS, isRTL, joinNames, setLang, t } from '@/lib/i18n'
 import { Avatar, Radar } from '@/components/Radar'
 import { Gauge } from '@/components/Gauge'
 import { ON_WEB } from '@/lib/httpdb'
-import { accountName, clientId, loadGoogle, signInWithGoogle, signOut, signedIn, syncAccount } from '@/lib/account'
+import { accountName, clientId, isAdmin, loadGoogle, signInWithGoogle, signOut, signedIn, syncAccount } from '@/lib/account'
 import { DuelAnswer, DuelHome, DuelNew, DuelView, MetricsScreen } from './Duel'
 
 // arrows that point forward/back in the reading direction
@@ -381,7 +381,7 @@ function GroupLinkCard({ names }: { names: string[] }) {
 }
 
 /** Optional: keep your groups on your Google account, so any phone gets them back. Hidden until the site has a Google client id. */
-function GoogleSave({ empty, onChange }: { empty: boolean; onChange: () => void }) {
+export function GoogleSave({ empty, onChange }: { empty: boolean; onChange: () => void }) {
   const [cid, setCid] = useState('')
   const [signed, setSigned] = useState(signedIn())
   const [err, setErr] = useState<string | null>(null)
@@ -1887,9 +1887,11 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
         </Group>
       )}
       <TestCard store={store} />
-      <button type="button" onClick={() => go({ k: 'metrics' })} className="flex items-center justify-center gap-1.5 text-[15px] text-tint">
-        <BarChart3 className="size-4" /> {t('מדדי הבדיקה')}
-      </button>
+      {isAdmin() && (
+        <button type="button" onClick={() => go({ k: 'metrics' })} className="flex items-center justify-center gap-1.5 text-[15px] text-tint">
+          <BarChart3 className="size-4" /> {t('מדדי הבדיקה')}
+        </button>
+      )}
       {store.players.length >= 2 && (
         <button type="button" onClick={() => go({ k: 'pick' })} className="text-center text-[17px] text-tint">
           {t('לבחירת משתתפים ולהתחיל להתווכח')}

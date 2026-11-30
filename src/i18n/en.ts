@@ -374,4 +374,6 @@ export const EN_UI: Record<string, string> = {
   "אין הערות עדיין.": "No notes yet.",
   "טופל": "Handled",
   "להציג את כל {n}": "Show all {n}",
+  "המסך הזה פתוח רק לבעלי האפליקציה. מתחברים עם חשבון Google המורשה.": "This screen is only for the app's owner. Sign in with the authorized Google account.",
+  "החשבון שמחובר עכשיו לא מורשה. אפשר להתנתק ולהתחבר עם החשבון הנכון.": "The account signed in now isn't authorized. Sign out and sign in with the right one.",
 }

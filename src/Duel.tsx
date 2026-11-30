@@ -6,7 +6,8 @@ import { ALL_BUILTIN, BUILTIN, QUIZ, catName, shuffle, type Dilemma } from '@/li
 import { DIR, LANG, isRTL, t } from '@/lib/i18n'
 import { ON_WEB } from '@/lib/httpdb'
 import { VISITOR, newId, type Duel, type Reply } from '@/lib/store'
-import { APP_URL, BackButton, ChevronFwd, ConvSlider, Group, LargeTitle, Page, PrimaryButton, Row, agreeWord, type Go, type Store } from './App'
+import { isAdmin, signedIn, syncAccount } from '@/lib/account'
+import { APP_URL, BackButton, GoogleSave, ChevronFwd, ConvSlider, Group, LargeTitle, Page, PrimaryButton, Row, agreeWord, type Go, type Store } from './App'
 
 /* A friend challenge: answer 7 dilemmas, send a link, the friend answers the same 7,
    and both see where they really disagree, plus where each stands against everyone. */
@@ -772,6 +773,25 @@ function NotesList({ store }: { store: Store }) {
 }
 
 export function MetricsScreen({ store, go }: { store: Store; go: Go }) {
+  const [ok] = useState(isAdmin())
+  const [checked, setChecked] = useState(false)
+  useEffect(() => {
+    // a session from before admin checks existed, or rights that changed: ask the server once
+    syncAccount().then(() => (isAdmin() && !ok ? location.reload() : setChecked(true)))
+  }, [])
+  if (!ok)
+    return (
+      <Page>
+        <BackButton label={t('החבורה')} onClick={() => go({ k: 'group' })} />
+        <LargeTitle title={t('מדדי הבדיקה')} sub={t('המסך הזה פתוח רק לבעלי האפליקציה. מתחברים עם חשבון Google המורשה.')} />
+        {checked && signedIn() && <p className="rounded-[16px] bg-red/10 px-4 py-3 text-[15px] text-red">{t('החשבון שמחובר עכשיו לא מורשה. אפשר להתנתק ולהתחבר עם החשבון הנכון.')}</p>}
+        <GoogleSave empty={false} onChange={() => location.reload()} />
+      </Page>
+    )
+  return <Metrics store={store} go={go} />
+}
+
+function Metrics({ store, go }: { store: Store; go: Go }) {
   const ev = store.events
   const count = (type: string) => ev.filter((e) => e.type === type).length
   const day = (at: number) => new Date(at).toISOString().slice(0, 10)

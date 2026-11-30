@@ -5,6 +5,15 @@
 // Rows live behind /api/db; changes from other people arrive by polling every few seconds.
 
 const POLL_MS = 4000
+/** The Google sign-in session, sent so the server can tell the admin apart (events and notes are admin-only to read). */
+function auth(): Record<string, string> {
+  try {
+    const s = localStorage.getItem('mahloket-session')
+    return s ? { 'x-session': s } : {}
+  } catch {
+    return {}
+  }
+}
 
 type Row = { id: string; data: Record<string, unknown> }
 type Listener = { cb: (s: any) => void; order?: string }
@@ -24,7 +33,7 @@ function emit(name: string) {
 }
 
 async function pull(name: string) {
-  const r = await fetch('/api/db?c=' + encodeURIComponent(name), { cache: 'no-store' })
+  const r = await fetch('/api/db?c=' + encodeURIComponent(name), { cache: 'no-store', headers: auth() })
   if (!r.ok) throw new Error('db ' + r.status)
   const j = await r.json()
   const rows: Row[] = Array.isArray(j.rows) ? j.rows.filter((x: any) => x && typeof x.id === 'string' && x.data && typeof x.data === 'object') : []
@@ -66,7 +75,7 @@ function collection(name: string, order?: string): any {
         emit(name)
       },
       async delete() {
-        const r = await fetch('/api/db?c=' + encodeURIComponent(name) + '&id=' + encodeURIComponent(id), { method: 'DELETE' })
+        const r = await fetch('/api/db?c=' + encodeURIComponent(name) + '&id=' + encodeURIComponent(id), { method: 'DELETE', headers: auth() })
         if (!r.ok) throw new Error('db ' + r.status)
         cache.set(name, (cache.get(name) ?? []).filter((x) => x.id !== id))
         emit(name)

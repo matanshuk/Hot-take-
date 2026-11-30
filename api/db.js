@@ -3,9 +3,13 @@
 // One Redis hash per collection: key "c:<collection>", field = row id, value = the row as JSON.
 
 import { URL_, TOKEN, redis } from './_redis.js'
+import { isAdminSession } from './_admin.js'
 
 const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes'])
 const DELETABLE = new Set(['players', 'dilemmas', 'notes'])
+// anyone can add to these, but only the admin (header x-session) can read or delete them
+const PRIVATE = new Set(['events', 'notes'])
+const admin = (req) => isAdminSession((req.headers || {})['x-session'])
 const ID = /^[A-Za-z0-9_-]{1,60}$/
 const MAX_ROW = 8000 // bytes of JSON per row
 const MAX_ROWS = 50000 // per collection
@@ -19,6 +23,7 @@ export default async function handler(req, res) {
       const c = String(q.c || '')
       if (!COLLECTIONS.has(c)) return res.status(400).json({ error: 'bad collection' })
       if (q.probe) return res.status(200).json({ ok: true, rows: [] })
+      if (PRIVATE.has(c) && !(await admin(req))) return res.status(403).json({ error: 'admin only' })
       const flat = (await redis('HGETALL', 'c:' + c)) || []
       const rows = []
       for (let i = 0; i + 1 < flat.length; i += 2) {
@@ -44,6 +49,7 @@ export default async function handler(req, res) {
       const c = String(q.c || '')
       const id = String(q.id || '')
       if (!DELETABLE.has(c) || !ID.test(id)) return res.status(400).json({ error: 'not allowed' })
+      if (PRIVATE.has(c) && !(await admin(req))) return res.status(403).json({ error: 'admin only' })
       await redis('HDEL', 'c:' + c, id)
       return res.status(200).json({ ok: true })
     }

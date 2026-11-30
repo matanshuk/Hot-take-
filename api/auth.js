@@ -11,6 +11,7 @@
 
 import crypto from 'node:crypto'
 import { URL_, TOKEN, redis } from './_redis.js'
+import { isAdminEmail } from './_admin.js'
 
 const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '1094319315285-1fuj9bj32fp1s0ol8074h5s49gklr4o2.apps.googleusercontent.com'
 const GID = /^[A-Za-z0-9]{4,40}$/
@@ -42,7 +43,9 @@ async function verifyGoogle(credential) {
   const t = await r.json()
   const okIss = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com'
   if (!okIss || t.aud !== CLIENT_ID || !t.sub || Number(t.exp) * 1000 < Date.now()) return null
-  return { sub: String(t.sub), name: String(t.given_name || t.name || '').slice(0, 40) }
+  const verified = t.email_verified === true || t.email_verified === 'true'
+  // the email is only compared with the admin hash, never stored
+  return { sub: String(t.sub), name: String(t.given_name || t.name || '').slice(0, 40), admin: verified && isAdminEmail(t.email) }
 }
 
 async function load(sub) {
@@ -74,9 +77,11 @@ export default async function handler(req, res) {
       const all = merge(saved.groups, groups)
       const name = who.name || saved.name
       await redis('HSET', 'u:' + who.sub, 'name', name, 'groups', JSON.stringify(all))
+      if (who.admin) await redis('SET', 'admin:' + who.sub, '1')
+      else await redis('DEL', 'admin:' + who.sub)
       const session = crypto.randomBytes(24).toString('base64url')
       await redis('SET', 's:' + session, who.sub, 'EX', YEAR)
-      return res.status(200).json({ session, name, groups: all })
+      return res.status(200).json({ session, name, groups: all, admin: who.admin })
     }
 
     const session = String(body.session || '')
@@ -90,7 +95,8 @@ export default async function handler(req, res) {
     const saved = await load(sub)
     const all = merge(saved.groups, groups)
     if (groups.length) await redis('HSET', 'u:' + sub, 'groups', JSON.stringify(all))
-    return res.status(200).json({ name: saved.name, groups: all })
+    const admin = String(await redis('GET', 'admin:' + sub)) === '1'
+    return res.status(200).json({ name: saved.name, groups: all, admin })
   } catch (e) {
     return res.status(500).json({ error: String(e && e.message ? e.message : e) })
   }

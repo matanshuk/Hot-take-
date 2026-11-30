@@ -5,6 +5,7 @@ import { knownGroups, mergeKnownGroups, type KnownGroup } from './store'
 
 const LS_S = 'mahloket-session'
 const LS_N = 'mahloket-account-name'
+const LS_A = 'mahloket-admin'
 const get = (k: string) => {
   try {
     return localStorage.getItem(k)
@@ -23,6 +24,8 @@ const set = (k: string, v: string | null) => {
 
 export const accountName = () => get(LS_N)
 export const signedIn = () => !!get(LS_S)
+/** Signed in with the owner's Google account: may see the test metrics. The server checks again on every read. */
+export const isAdmin = () => get(LS_A) === '1' && signedIn()
 
 let clientIdP: Promise<string> | null = null
 /** The Google client id, or '' when sign-in isn't set up on this site. */
@@ -61,6 +64,7 @@ export async function signInWithGoogle(credential: string): Promise<KnownGroup[]
   if (!ok || typeof j.session !== 'string') return null
   set(LS_S, j.session)
   set(LS_N, typeof j.name === 'string' ? j.name : '')
+  set(LS_A, j.admin === true ? '1' : null)
   const groups = Array.isArray(j.groups) ? (j.groups as KnownGroup[]) : []
   mergeKnownGroups(groups)
   return groups
@@ -75,8 +79,10 @@ export async function syncAccount(): Promise<void> {
     if (status === 401) {
       set(LS_S, null)
       set(LS_N, null)
+      set(LS_A, null)
       return
     }
+    if (ok) set(LS_A, j.admin === true ? '1' : null)
     if (ok && Array.isArray(j.groups)) mergeKnownGroups(j.groups)
   } catch {
     /* offline */
@@ -87,5 +93,6 @@ export async function signOut() {
   const session = get(LS_S)
   set(LS_S, null)
   set(LS_N, null)
+  set(LS_A, null)
   if (session) await post({ session, logout: true }).catch(() => {})
 }
