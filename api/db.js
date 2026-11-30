@@ -2,8 +2,17 @@
 // Storage: Upstash Redis (Vercel → Storage → add "Upstash for Redis"; it sets the env vars below).
 // One Redis hash per collection: key "c:<collection>", field = row id, value = the row as JSON.
 
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+// Vercel can add a custom prefix to these names (e.g. STORAGE_KV_REST_API_URL), so accept any prefix.
+const envEnding = (...ends) => {
+  for (const end of ends) {
+    if (process.env[end]) return process.env[end]
+    const k = Object.keys(process.env).find((n) => n.endsWith('_' + end))
+    if (k) return process.env[k]
+  }
+  return undefined
+}
+const URL_ = envEnding('KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL')
+const TOKEN = envEnding('KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN')
 
 const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies'])
 const DELETABLE = new Set(['players', 'dilemmas'])
