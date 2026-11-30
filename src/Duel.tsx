@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import confetti from 'canvas-confetti'
-import { BarChart3, ChevronDown, Copy, Gift, Globe2, Lock, Share2, Swords, X } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, Copy, Gift, Globe2, Lock, Share2, Swords, X } from 'lucide-react'
 import { ALL_BUILTIN, BUILTIN, QUIZ, catName, shuffle, type Dilemma } from '@/lib/logic'
 import { DIR, LANG, isRTL, t } from '@/lib/i18n'
 import { ON_WEB } from '@/lib/httpdb'
@@ -730,6 +730,47 @@ export function PackDoors({ store }: { store: Store }) {
 
 /* ---------- launch-test numbers ---------- */
 
+/** Testers' notes on questions, newest first. "Handled" deletes one. */
+function NotesList({ store }: { store: Store }) {
+  const [all, setAll] = useState(false)
+  const notes = [...store.notes].sort((a, b) => b.at - a.at)
+  const qText = (key: string) => [...ALL_BUILTIN, ...store.dilemmas].find((d) => d.key === key)?.text ?? key
+  const shown = all ? notes : notes.slice(0, 10)
+  return (
+    <Group label={t('הערות על שאלות ({n})', { n: notes.length })} foot={notes.length ? t('"טופל" מוחק את ההערה מהרשימה.') : t('כשמישהו ילחץ "יש בעיה בשאלה?" בשאלון, ההערה תופיע כאן.')}>
+      {!notes.length && <div className="px-4 py-3 text-[15px] text-muted">{t('אין הערות עדיין.')}</div>}
+      {shown.map((n) => (
+        <div key={n.id} className="flex flex-col gap-1.5 border-b border-sep/70 px-4 py-3 last:border-0">
+          <p className="text-[15px] leading-snug font-semibold">{qText(n.q)}</p>
+          {n.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {n.tags.map((x) => (
+                <span key={x} className="rounded-full bg-red/10 px-2 py-0.5 text-[12px] font-semibold text-red">
+                  {t(x)}
+                </span>
+              ))}
+            </div>
+          )}
+          {n.text && <p className="text-[15px] leading-snug whitespace-pre-wrap">{n.text}</p>}
+          <div className="flex items-center justify-between gap-3 text-[12px] text-muted">
+            <span>
+              {[n.name, n.lang === 'en' ? 'English' : '', new Date(n.at).toLocaleString(LANG === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')}
+            </span>
+            <button type="button" onClick={() => store.removeNote(n.id)} className="flex items-center gap-1 text-[13px] text-tint">
+              <Check className="size-3.5" /> {t('טופל')}
+            </button>
+          </div>
+        </div>
+      ))}
+      {notes.length > 10 && !all && (
+        <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-3 text-start text-[15px] text-tint">
+          {t('להציג את כל {n}', { n: notes.length })}
+        </button>
+      )}
+    </Group>
+  )
+}
+
 export function MetricsScreen({ store, go }: { store: Store; go: Go }) {
   const ev = store.events
   const count = (type: string) => ev.filter((e) => e.type === type).length
@@ -762,6 +803,7 @@ export function MetricsScreen({ store, go }: { store: Store; go: Go }) {
     <Page>
       <BackButton label={t('דילמות')} onClick={() => go({ k: 'dilemmas' })} />
       <LargeTitle title={t('מדדי הבדיקה')} sub={store.db ? t('מכל מי שנכנס לאפליקציה.') : t('רק מהמכשיר הזה (אין חיבור למסד נתונים משותף).')} />
+      <NotesList store={store} />
       <Group label={t('חוזרים?')} foot={t('היעד: 30% מהקבוצות חוזרות תוך שבועיים.')}>
         {stat(t('מבקרים'), visitors.size)}
         {stat(t('חזרו ביום אחר'), back, pct(back, visitors.size))}

@@ -6,7 +6,7 @@ import * as sfx from '@/lib/sfx'
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { AXES } from '@/data/banks'
 import { BUILTIN, CATEGORIES, COUPLE_CATS, DEFAULT_CATS, EXAMPLES, QUICK, QUICK_N, QUIZ, QUIZ_KEYS, archetype, catName, inCats, moreQuestions, testQueue, trialStats, type Arm, didQuiz, matchGroup, matchSolo, matchWord, rankSolo, openness, poolFor, predict, rankDilemmas, ratingStats, scoresFromAnswers, shuffle, varyOrder, withAnswer, type Dilemma, type Mode, type Player, type Scores } from '@/lib/logic'
-import { GROUP, knownGroups, nameGroup, newId, switchGroup, useStore } from '@/lib/store'
+import { GROUP, VISITOR, knownGroups, nameGroup, newId, switchGroup, useStore } from '@/lib/store'
 import { LANG, LANGS, isRTL, joinNames, setLang, t } from '@/lib/i18n'
 import { Avatar, Radar } from '@/components/Radar'
 import { Gauge } from '@/components/Gauge'
@@ -41,6 +41,8 @@ type Screen =
 // the app's address, for invite links (inside claude.ai the page itself runs on another address)
 export const APP_URL = ON_WEB ? location.origin + '/' : 'https://claude.ai/artifact/PNC8pTXX4VQ9Cj7VVvnXER'
 const WELCOMED = 'mahloket-welcomed'
+/** Test phase: a "problem with this question?" link under every questionnaire question. Set to false for the public launch. */
+export const QUESTION_NOTES = true
 function lsGet(k: string) {
   try {
     return localStorage.getItem(k)
@@ -187,6 +189,7 @@ export default function App() {
           {screen.k === 'new' && <NewScreen onStart={(name) => go({ k: 'quiz', name })} />}
           {screen.k === 'quiz' && (
             <QuizScreen
+              store={store}
               name={screen.name}
               skip={screen.rest ? players.find((x) => x.id === screen.id)?.answers : undefined}
               onCancel={() => go(screen.id ? { k: 'profile', id: screen.id } : { k: 'new' })}
@@ -281,10 +284,10 @@ export function Row({ children, onClick, last }: { children: ReactNode; onClick?
     <div className={cls}>{inner}</div>
   )
 }
-export function PrimaryButton({ children, onClick, disabled, className = '' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string }) {
+export function PrimaryButton({ children, onClick, disabled, className = '', submit }: { children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string; submit?: boolean }) {
   return (
     <button
-      type="button"
+      type={submit ? 'submit' : 'button'}
       onClick={onClick}
       disabled={disabled}
       className={'flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-tint-fill px-6 text-[17px] font-semibold text-white transition active:scale-[0.98] active:opacity-80 disabled:bg-fill2 disabled:text-muted ' + className}
@@ -806,7 +809,7 @@ function NewScreen({ onStart }: { onStart: (name: string) => void }) {
 
 export const agreeWord = (v: number) => (v < 15 ? t('לא מסכים בכלל') : v < 40 ? t('לא מסכים') : v <= 60 ? t('באמצע') : v <= 85 ? t('מסכים') : t('מסכים לגמרי'))
 
-function QuizScreen({ name, skip, onCancel, onDone }: { name: string; skip?: Record<string, number>; onCancel: () => void; onDone: (answers: Record<string, number>, manual?: Scores) => void }) {
+function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; name: string; skip?: Record<string, number>; onCancel: () => void; onDone: (answers: Record<string, number>, manual?: Scores) => void }) {
   // quick profile first (12), then the other 18 for whoever wants a sharper hexagon.
   // "skip" = finishing a quick profile later: only the dilemmas this player hasn't answered.
   const rest = !!skip
@@ -917,6 +920,7 @@ function QuizScreen({ name, skip, onCancel, onDone }: { name: string; skip?: Rec
             <button type="button" onClick={() => advance(50)} className="py-2 text-[15px] text-tint">
               {t('אין לי דעה')}
             </button>
+            {QUESTION_NOTES && <QuestionNote key={d.key} q={d.key} name={name} store={store} />}
           </div>
         </motion.div>
       </AnimatePresence>
@@ -933,6 +937,53 @@ function QuizScreen({ name, skip, onCancel, onDone }: { name: string; skip?: Rec
 }
 
 type Scores6 = Scores
+
+const NOTE_TAGS = ['לא ברורה', 'אין תשובה שמתאימה לי', 'מוטה לצד אחד', 'פוגענית', 'טעות בכתיב או בתרגום']
+
+/** Test phase: tell us what's wrong with this question. Saved to the shared "notes" list (read in ?metrics). */
+function QuestionNote({ q, name, store }: { q: string; name: string; store: Store }) {
+  const [open, setOpen] = useState(false)
+  const [tags, setTags] = useState<string[]>([])
+  const [text, setText] = useState('')
+  const [sent, setSent] = useState(false)
+  if (sent) return <p className="flex items-center justify-center gap-1.5 py-1 text-[14px] text-green"><Check className="size-4" /> {t('תודה! ההערה נשמרה.')}</p>
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="flex items-center justify-center gap-1.5 py-1 text-[13px] text-muted">
+        <MessageSquarePlus className="size-4" /> {t('יש בעיה בשאלה? כתוב לנו')}
+      </button>
+    )
+  const toggle = (x: string) => setTags((cur) => (cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]))
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-[20px] bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!tags.length && !text.trim()) return
+        store.addNote({ id: newId(), q, tags, text: text.trim().slice(0, 600), name: name.slice(0, 20), lang: LANG, vid: VISITOR, at: Date.now() })
+        setSent(true)
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[15px] font-semibold">{t('מה הבעיה בשאלה?')}</span>
+        <button type="button" onClick={() => setOpen(false)} className="grid size-8 place-items-center rounded-full bg-fill2 text-muted" aria-label={t('סגירה')}>
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {NOTE_TAGS.map((x) => (
+          <button key={x} type="button" onClick={() => toggle(x)} aria-pressed={tags.includes(x)} className={'rounded-full px-3 py-1.5 text-[14px] font-medium transition ' + (tags.includes(x) ? 'bg-tint-fill text-white' : 'bg-fill2 text-fg')}>
+            {t(x)}
+          </button>
+        ))}
+      </div>
+      <textarea id="question-note" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} rows={3} placeholder={t('משהו להוסיף? (לא חובה)')} className="w-full resize-none rounded-xl bg-fill2 px-3 py-2.5 text-[16px] outline-none placeholder:text-muted focus:ring-2 focus:ring-tint/40" />
+      <PrimaryButton submit className="h-11 w-full text-[16px]" disabled={!tags.length && !text.trim()}>
+        {t('שליחת ההערה')}
+      </PrimaryButton>
+    </form>
+  )
+}
 
 function ManualScreen({ name, onBack, onDone }: { name: string; onBack: () => void; onDone: (s: Scores6) => void }) {
   const [vals, setVals] = useState<Scores6>(() => Object.fromEntries(AXES.map((a) => [a.id, 50])) as Scores6)

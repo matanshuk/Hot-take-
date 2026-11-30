@@ -4,8 +4,8 @@
 
 import { URL_, TOKEN, redis } from './_redis.js'
 
-const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies'])
-const DELETABLE = new Set(['players', 'dilemmas'])
+const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes'])
+const DELETABLE = new Set(['players', 'dilemmas', 'notes'])
 const ID = /^[A-Za-z0-9_-]{1,60}$/
 const MAX_ROW = 8000 // bytes of JSON per row
 const MAX_ROWS = 50000 // per collection

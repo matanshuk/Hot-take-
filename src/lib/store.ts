@@ -21,10 +21,13 @@ const LS_T = 'mahloket-v3-trials'
 const LS_E = 'mahloket-v3-events'
 const LS_DU = 'mahloket-v3-duels'
 const LS_RE = 'mahloket-v3-replies'
+const LS_NO = 'mahloket-v3-notes'
 
 /** A friend challenge: someone answered a few dilemmas and sent the link. */
 export type Duel = { id: string; from: string; qs: string[]; a: Record<string, number>; lang: string; vid: string; at: number }
 /** A friend's answers to a challenge. */
+/** A tester's note on one question: what's wrong with it. */
+export type Note = { id: string; q: string; tags: string[]; text: string; name: string; lang: string; vid: string; at: number }
 export type Reply = { id: string; cid: string; name: string; a: Record<string, number>; vid: string; at: number }
 
 /** Something worth counting for the launch test: an open, a share, a click on a pack that isn't for sale yet... */
@@ -146,6 +149,11 @@ function cleanDuel(id: string, d: any): Duel | null {
   const qs = d.qs.filter((k: any) => typeof k === 'string' && /^[bc][A-Za-z0-9]{1,40}$/.test(k)).slice(0, 12)
   return { id, from: d.from.slice(0, 20), qs, a: cleanAnswers(d.a), lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : 'he', vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
 }
+function cleanNote(id: string, d: any): Note | null {
+  if (!d || typeof d.q !== 'string') return null
+  const tags = Array.isArray(d.tags) ? d.tags.filter((x: any) => typeof x === 'string').map((x: string) => x.slice(0, 30)).slice(0, 6) : []
+  return { id, q: d.q.slice(0, 41), tags, text: typeof d.text === 'string' ? d.text.slice(0, 600) : '', name: typeof d.name === 'string' ? d.name.slice(0, 20) : '', lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : 'he', vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
+}
 function cleanReply(id: string, d: any): Reply | null {
   if (!d || typeof d.cid !== 'string' || typeof d.name !== 'string') return null
   return { id, cid: d.cid.slice(0, 40), name: d.name.slice(0, 20), a: cleanAnswers(d.a), vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
@@ -240,6 +248,7 @@ export function useStore() {
   const [events, setEvents] = useState<AppEvent[]>(() => readLS<AppEvent>(LS_E))
   const [duels, setDuels] = useState<Duel[]>(() => readLS<Duel>(LS_DU))
   const [replies, setReplies] = useState<Reply[]>(() => readLS<Reply>(LS_RE))
+  const [notes, setNotes] = useState<Note[]>(() => readLS<Note>(LS_NO))
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -289,6 +298,12 @@ export function useStore() {
         unsubs.push(
           d.collection('replies').onSnapshot(
             (s: any) => setReplies(s.docs.map((x: any) => cleanReply(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('notes').onSnapshot(
+            (s: any) => setNotes(s.docs.map((x: any) => cleanNote(x.id, x.data())).filter(Boolean)),
             () => {},
           ),
         )
@@ -491,6 +506,42 @@ export function useStore() {
     [db],
   )
 
+  const addNote = useCallback(
+    async (row: Note) => {
+      setNotes((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_NO, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('notes').doc(id).set(body)
+        } catch {
+          flash(t('ההערה לא נשמרה. נסה שוב.'))
+        }
+      }
+    },
+    [db],
+  )
+  const removeNote = useCallback(
+    async (id: string) => {
+      setNotes((cur) => {
+        const next = cur.filter((x) => x.id !== id)
+        if (!db) writeLS(LS_NO, next)
+        return next
+      })
+      if (db) {
+        try {
+          await db.collection('notes').doc(id).delete()
+        } catch {
+          flash(t('המחיקה נכשלה.'))
+        }
+      }
+    },
+    [db],
+  )
+
   const addReply = useCallback(
     async (row: Reply) => {
       setReplies((cur) => {
@@ -510,5 +561,5 @@ export function useStore() {
     [db],
   )
 
-  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), duels, replies, addDuel, addReply, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  return { players: players.filter(inGroup), allPlayers: players, dilemmas: dilemmas.filter(inGroup), duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }
