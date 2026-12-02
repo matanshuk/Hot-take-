@@ -1,4 +1,4 @@
-// Optional "save with Google": remembers which groups a Google account belongs to,
+// Optional "save with Google" (see README for setup): remembers which groups a Google account belongs to,
 // so the same person gets their groups back on any phone or browser.
 //
 // GET  /api/auth                      -> { clientId }            (empty when Google sign-in isn't set up)
