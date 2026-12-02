@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import confetti from 'canvas-confetti'
-import { Check, Circle, CircleCheck, Send, Settings, Copy, ChevronLeft as ChevronL, ChevronRight as ChevronR, CircleHelp, Crosshair, Eye, FlaskConical, Flame, Heart, MessageSquarePlus, Plus, Share2, Star, Swords, Trash2, UserPlus, Users, Globe, BarChart3, Volume2, VolumeX, X } from 'lucide-react'
+import { Check, RefreshCw, Circle, CircleCheck, Send, Settings, Copy, ChevronLeft as ChevronL, ChevronRight as ChevronR, CircleHelp, Crosshair, Eye, FlaskConical, Flame, Heart, MessageSquarePlus, Plus, Share2, Star, Swords, Trash2, UserPlus, Users, Globe, BarChart3, Volume2, VolumeX, X } from 'lucide-react'
 import * as sfx from '@/lib/sfx'
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { AXES } from '@/data/banks'
@@ -677,7 +677,7 @@ function SharedScreen({ ids, store, go }: { ids: string[]; store: Store; go: Go 
     }
   }, [])
   const same = (a: Player, b: Player) => a.name === b.name && JSON.stringify(a.scores) === JSON.stringify(b.scores)
-  const inMine = (p: Player) => p.g === GROUP || added.includes(p.id) || store.players.some((m) => same(m, p))
+  const inMine = (p: Player) => p.g === GROUP || added.includes(p.id) || store.players.some((m) => m.src === p.id || (p.src && m.src === p.src) || same(m, p))
   const leave = (s: Screen) => {
     try {
       history.replaceState(null, '', location.pathname + location.search)
@@ -734,7 +734,8 @@ function SharedScreen({ ids, store, go }: { ids: string[]; store: Store; go: Go 
                 onClick={() => {
                   const { example: _e, ...rest } = p
                   void _e
-                  store.addPlayer({ ...rest, id: newId(), g: GROUP, createdAt: Date.now() })
+                  // linked to the original, so the copy keeps up when they answer more questions
+                  store.addPlayer({ ...rest, id: newId(), g: GROUP, createdAt: Date.now(), src: p.src ?? p.id })
                   setAdded((a) => [...a, p.id])
                 }}
                 className="flex h-11 items-center justify-center gap-2 rounded-xl bg-tint/12 text-[16px] font-semibold text-tint active:scale-[0.98]"
@@ -1067,6 +1068,8 @@ function ProfileScreen({ id, store, colorOf, go }: { id: string; store: Store; c
   const strongAns = answered.sort((a, b) => Math.abs(p.answers![b.key] - 50) - Math.abs(p.answers![a.key] - 50))[0]
   const strongest = BUILTIN.map((d) => ({ q: [d.cat, d.text, d.w] as const, v: predict(p.scores, d.w) })).sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0]
   const quizDone = didQuiz(p)
+  // added from someone's link and still following their original profile
+  const linked = !!p.src && store.allPlayers.some((x) => x.id === p.src)
   return (
     <Page>
       <BackButton label={t('החבורה')} onClick={() => go({ k: 'group' })} />
@@ -1147,17 +1150,26 @@ function ProfileScreen({ id, store, colorOf, go }: { id: string; store: Store; c
           </div>
         </Group>
       )}
-      <Group foot={quizDone ? t('ענית על {n} דילמות. כל תשובה על שאלה חדשה מעדכנת את המשושה.', { n: answered.length }) : t('הפרופיל הזה לא בנוי מתשובות לדילמות, אז אי אפשר לשחק איתו ב"שאלות שאנחנו מכירים".')}>
-        {quizDone && moreQuestions(p.answers, 1).length > 0 && (
-          <Row onClick={() => go({ k: 'quiz', name: p.name, id: p.id, rest: true })}>
-            <span className="flex-1 text-[17px] text-tint">{t('להוסיף עוד שאלות')}</span>
-            <span className="text-[15px] text-muted">{t('לפרופיל מדויק יותר')}</span>
+      {linked ? (
+        <Group foot={t('אפשר להוסיף שאלות רק מהטלפון של {name} עצמו.', { name: p.name })}>
+          <div className="flex items-start gap-3 p-4">
+            <RefreshCw className="mt-0.5 size-5 shrink-0 text-tint" />
+            <p className="text-[15px] leading-snug">{t('הפרופיל הזה הגיע מקישור, והוא מתעדכן לבד בכל פעם ש{name} עונה על עוד שאלות.', { name: p.name })}</p>
+          </div>
+        </Group>
+      ) : (
+        <Group foot={quizDone ? t('ענית על {n} דילמות. כל תשובה על שאלה חדשה מעדכנת את המשושה.', { n: answered.length }) : t('הפרופיל הזה לא בנוי מתשובות לדילמות, אז אי אפשר לשחק איתו ב"שאלות שאנחנו מכירים".')}>
+          {quizDone && moreQuestions(p.answers, 1).length > 0 && (
+            <Row onClick={() => go({ k: 'quiz', name: p.name, id: p.id, rest: true })}>
+              <span className="flex-1 text-[17px] text-tint">{t('להוסיף עוד שאלות')}</span>
+              <span className="text-[15px] text-muted">{t('לפרופיל מדויק יותר')}</span>
+            </Row>
+          )}
+          <Row onClick={() => go({ k: 'quiz', name: p.name, id: p.id })} last>
+            <span className="text-[17px] text-tint">{quizDone ? t('לענות על השאלון מחדש') : t('לענות על שאלון הדילמות')}</span>
           </Row>
-        )}
-        <Row onClick={() => go({ k: 'quiz', name: p.name, id: p.id })} last>
-          <span className="text-[17px] text-tint">{quizDone ? t('לענות על השאלון מחדש') : t('לענות על שאלון הדילמות')}</span>
-        </Row>
-      </Group>
+        </Group>
+      )}
       <Group>
         {confirm ? (
           <div className="flex items-center justify-between gap-3 px-4 py-3">

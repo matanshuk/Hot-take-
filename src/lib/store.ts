@@ -81,7 +81,7 @@ function cleanPlayer(id: string, d: any): Player | null {
       if (/^[bc][A-Za-z0-9]{1,40}$/.test(k) && Number.isFinite(n)) answers[k] = Math.max(0, Math.min(100, Math.round(n)))
     }
   }
-  return { id, name: d.name.slice(0, 20), scores, createdAt: Number(d.createdAt) || 0, example: !!d.example, ...(answers ? { answers } : {}), ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}) }
+  return { id, name: d.name.slice(0, 20), scores, createdAt: Number(d.createdAt) || 0, example: !!d.example, ...(answers ? { answers } : {}), ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}), ...(typeof d.src === 'string' && /^[A-Za-z0-9]{4,40}$/.test(d.src) ? { src: d.src } : {}) }
 }
 function cleanConv(id: string, d: any): Convinced | null {
   if (!d || typeof d.pid !== 'string') return null
@@ -613,5 +613,13 @@ export function useStore() {
     [db],
   )
 
-  return { players: players.filter(inGroup), allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  // a profile added from someone's link ("src") follows the original: new answers there show up here by themselves
+  const groupPlayers = useMemo(() => {
+    const byId = new Map(players.map((p) => [p.id, p]))
+    return players.filter(inGroup).map((p) => {
+      const o = p.src ? byId.get(p.src) : undefined
+      return o ? { ...p, name: o.name, scores: o.scores, answers: { ...(p.answers ?? {}), ...(o.answers ?? {}) } } : p
+    })
+  }, [players])
+  return { players: groupPlayers, allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }

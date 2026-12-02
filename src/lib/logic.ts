@@ -15,7 +15,7 @@ const ACTIVE_DEBATE = DEBATE.filter((_, i) => !RETIRED.has(i) && hasText(i))
 
 export type Scores = Record<AxisId, number>
 /** answers: dilemma key -> 0 (don't agree at all) .. 100 (fully agree) */
-export type Player = { id: string; name: string; scores: Scores; createdAt: number; example?: boolean; answers?: Record<string, number>; g?: string }
+export type Player = { id: string; name: string; scores: Scores; createdAt: number; example?: boolean; answers?: Record<string, number>; g?: string; src?: string }
 export type Convinced = { id: string; pid: string; qi: number; key?: string; value: number; at: number }
 
 export const ANSWERS = [

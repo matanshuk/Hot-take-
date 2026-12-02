@@ -407,4 +407,6 @@ export const EN_UI: Record<string, string> = {
   "באפליקציה": "In the app",
   "ביטול אישור": "Unapprove",
   "שחזור": "Restore",
+  "אפשר להוסיף שאלות רק מהטלפון של {name} עצמו.": "Only {name} can add questions, from their own phone.",
+  "הפרופיל הזה הגיע מקישור, והוא מתעדכן לבד בכל פעם ש{name} עונה על עוד שאלות.": "This profile came from a link, and it updates by itself whenever {name} answers more questions.",
 }
