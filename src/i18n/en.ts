@@ -409,4 +409,11 @@ export const EN_UI: Record<string, string> = {
   "שחזור": "Restore",
   "אפשר להוסיף שאלות רק מהטלפון של {name} עצמו.": "Only {name} can add questions, from their own phone.",
   "הפרופיל הזה הגיע מקישור, והוא מתעדכן לבד בכל פעם ש{name} עונה על עוד שאלות.": "This profile came from a link, and it updates by itself whenever {name} answers more questions.",
+  "אחרי הדיון: לאן השתכנעת?": "After the discussion: which way were you convinced?",
+  "גוררים את העיגול למקום שבו אתה עומד עכשיו. הקו הקטן הוא התשובה הקודמת. התשובה בפרופיל מתעדכנת, וגודל התזוזה נכנס למדד הפתיחות לשינוי.": "Drag the circle to where you stand now. The small line is your previous answer. Your profile answer updates, and how far you moved counts toward openness to change.",
+  "לא זזתי": "I didn't move",
+  "לא זז": "Unmoved",
+  "{a} ← {b} · השתכנע {n}%": "{a} → {b} · {n}% convinced",
+  "השתכנע 0%": "0% convinced",
+  "איפה {name} עומד אחרי הדיון": "Where {name} stands after the discussion",
 }

@@ -16,7 +16,7 @@ const ACTIVE_DEBATE = DEBATE.filter((_, i) => !RETIRED.has(i) && hasText(i))
 export type Scores = Record<AxisId, number>
 /** answers: dilemma key -> 0 (don't agree at all) .. 100 (fully agree) */
 export type Player = { id: string; name: string; scores: Scores; createdAt: number; example?: boolean; answers?: Record<string, number>; g?: string; src?: string }
-export type Convinced = { id: string; pid: string; qi: number; key?: string; value: number; at: number }
+export type Convinced = { id: string; pid: string; qi: number; key?: string; value: number; at: number; from?: number; to?: number }
 
 export const ANSWERS = [
   { v: 5, label: 'מסכים מאוד' },
@@ -118,6 +118,12 @@ export function matchWord(p: number) {
   if (p >= 54) return t('זה הולך להתלקח')
   if (p >= 46) return t('הכל מתפרק')
   return t('לא נשאר כלום')
+}
+
+/** How far someone moved, as a share of the way to the far opposite end: 80 -> 0 is 100%, 80 -> 50 is 38%. */
+export function shiftPct(from: number, to: number) {
+  const room = from >= 50 ? from : 100 - from
+  return room ? Math.min(100, Math.round((Math.abs(to - from) / room) * 100)) : 0
 }
 
 export function openness(pid: string, records: Convinced[]) {

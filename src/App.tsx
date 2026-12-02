@@ -5,7 +5,7 @@ import { Check, RefreshCw, Circle, CircleCheck, Send, Settings, Copy, ChevronLef
 import * as sfx from '@/lib/sfx'
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { AXES } from '@/data/banks'
-import { BUILTIN, CATEGORIES, COUPLE_CATS, DEFAULT_CATS, EXAMPLES, QUICK, QUICK_N, QUIZ, QUIZ_KEYS, archetype, catName, inCats, moreQuestions, testQueue, trialStats, type Arm, didQuiz, matchGroup, matchSolo, matchWord, rankSolo, openness, poolFor, predict, rankDilemmas, ratingStats, scoresFromAnswers, shuffle, varyOrder, withAnswer, type Dilemma, type Mode, type Player, type Scores } from '@/lib/logic'
+import { shiftPct, BUILTIN, CATEGORIES, COUPLE_CATS, DEFAULT_CATS, EXAMPLES, QUICK, QUICK_N, QUIZ, QUIZ_KEYS, archetype, catName, inCats, moreQuestions, testQueue, trialStats, type Arm, didQuiz, matchGroup, matchSolo, matchWord, rankSolo, openness, poolFor, predict, rankDilemmas, ratingStats, scoresFromAnswers, shuffle, varyOrder, withAnswer, type Dilemma, type Mode, type Player, type Scores } from '@/lib/logic'
 import { GROUP, VISITOR, knownGroups, nameGroup, newId, switchGroup, useStore } from '@/lib/store'
 import { LANG, LANGS, isRTL, joinNames, setLang, t } from '@/lib/i18n'
 import { Avatar, Radar } from '@/components/Radar'
@@ -1539,12 +1539,21 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
     if (!r) return
     // a stance on a new dilemma becomes a real answer: it moves the dilemma to "known" and refines the hexagon
     const all = [...BUILTIN, ...store.dilemmas]
-    for (const [pid, v] of Object.entries(pos)) {
+    // a profile added from a link follows its original, so the answer goes to the original
+    const save = (pid: string, v: number) => {
       const cur = store.players.find((x) => x.id === pid)
-      if (cur) store.addPlayer(withAnswer(cur, r.d.key, v, all))
+      if (!cur) return
+      const orig = cur.src ? store.allPlayers.find((x) => x.id === cur.src) : undefined
+      store.addPlayer(withAnswer(orig ?? cur, r.d.key, v, all))
     }
+    for (const [pid, v] of Object.entries(pos)) save(pid, v)
+    // "known" mode: where they stand after the discussion replaces their answer; how far they moved feeds openness
     const qi = r.d.custom || r.d.global ? -1 : Number(r.d.key.slice(1))
-    const rows = Object.entries(conv).map(([pid, value]) => ({ pid, qi, key: r.d.key, value, at: Date.now() }))
+    const rows = Object.entries(conv).map(([pid, to]) => {
+      const from = group.find((p) => p.id === pid)?.answers?.[r.d.key] ?? 50
+      if (to !== from) save(pid, to)
+      return { pid, qi, key: r.d.key, value: shiftPct(from, to), from, to, at: Date.now() }
+    })
     if (rows.length) store.addConvinced(rows)
     if (stars) store.addRating(r.d.key, stars)
     const arm = arms[r.d.key]
@@ -1658,25 +1667,40 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
           )}
 
           {known && (
-          <Group label={t('אחרי הדיון: כמה השתכנעת מהצד השני?')} foot={t('זה נשמר בפרופיל של כל אחד ובונה את מדד הפתיחות לשינוי.')}>
-            {group.map((p, j) => (
-              <div key={p.id} className={'flex flex-col gap-1 px-4 py-3 ' + (j < group.length - 1 ? 'border-b border-sep/70' : '')}>
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-[17px] font-semibold">
-                    <span className="size-2.5 rounded-full" style={{ background: colorOf(p.id) }} />
-                    {p.name}
-                  </span>
-                  <span className="tnum text-[17px] font-bold" style={{ color: conv[p.id] === undefined ? 'var(--muted)' : colorOf(p.id) }}>
-                    {conv[p.id] === undefined ? '–' : `${conv[p.id]}%`}
-                  </span>
+          <Group label={t('אחרי הדיון: לאן השתכנעת?')} foot={t('גוררים את העיגול למקום שבו אתה עומד עכשיו. הקו הקטן הוא התשובה הקודמת. התשובה בפרופיל מתעדכנת, וגודל התזוזה נכנס למדד הפתיחות לשינוי.')}>
+            {group.map((p, j) => {
+              const from = p.answers?.[r.d.key] ?? 50
+              const to = conv[p.id]
+              const moved = to !== undefined && to !== from
+              return (
+                <div key={p.id} className={'flex flex-col gap-1 px-4 py-3 ' + (j < group.length - 1 ? 'border-b border-sep/70' : '')}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="flex min-w-0 items-center gap-2 text-[17px] font-semibold">
+                      <span className="size-2.5 shrink-0 rounded-full" style={{ background: colorOf(p.id) }} />
+                      <span className="truncate">{p.name}</span>
+                    </span>
+                    {to === undefined ? (
+                      <button type="button" onClick={() => setConv((c) => ({ ...c, [p.id]: from }))} className="shrink-0 rounded-full bg-fill2 px-3 py-1 text-[13px] font-semibold text-muted">
+                        {t('לא זזתי')}
+                      </button>
+                    ) : (
+                      <span className="text-end text-[14px] font-semibold" style={{ color: moved ? colorOf(p.id) : 'var(--muted)' }}>
+                        {moved ? agreeWord(to) : t('לא זז')}
+                        <span className="tnum block text-[12px] text-muted">{moved ? t('{a} ← {b} · השתכנע {n}%', { a: from, b: to, n: shiftPct(from, to) }) : t('השתכנע 0%')}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative" dir="ltr">
+                    <span aria-hidden="true" className="pointer-events-none absolute top-1/2 z-10 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted" style={{ left: `calc(14px + (100% - 28px) * ${from / 100})` }} />
+                    <ConvSlider value={to ?? from} rest={50} agree label={t('איפה {name} עומד אחרי הדיון', { name: p.name })} color={colorOf(p.id)} onChange={(v) => setConv((c) => ({ ...c, [p.id]: v }))} />
+                  </div>
+                  <div className="flex justify-between text-[12px] text-muted ltr:flex-row-reverse">
+                    <span>{t('מסכים לגמרי')}</span>
+                    <span>{t('לא מסכים בכלל')}</span>
+                  </div>
                 </div>
-                <ConvSlider value={conv[p.id]} color={colorOf(p.id)} onChange={(v) => setConv((c) => ({ ...c, [p.id]: v }))} />
-                <div className="flex justify-between text-[12px] text-muted">
-                  <span>{t('לא זזתי בכלל')}</span>
-                  <span>{t('שיניתי דעה לגמרי')}</span>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </Group>
 
           )}

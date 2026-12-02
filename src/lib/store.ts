@@ -87,7 +87,7 @@ function cleanConv(id: string, d: any): Convinced | null {
   if (!d || typeof d.pid !== 'string') return null
   const v = Number(d.value)
   if (!Number.isFinite(v)) return null
-  return { id, pid: d.pid, qi: Number(d.qi) || 0, key: typeof d.key === 'string' ? d.key.slice(0, 60) : undefined, value: Math.max(0, Math.min(100, Math.round(v))), at: Number(d.at) || 0 }
+  return { id, pid: d.pid, qi: Number(d.qi) || 0, key: typeof d.key === 'string' ? d.key.slice(0, 60) : undefined, value: Math.max(0, Math.min(100, Math.round(v))), at: Number(d.at) || 0, ...(Number.isFinite(Number(d.from)) && d.from !== undefined ? { from: Number(d.from) } : {}), ...(Number.isFinite(Number(d.to)) && d.to !== undefined ? { to: Number(d.to) } : {}) }
 }
 
 const AXIS_IDS = AXES.map((a) => a.id)
