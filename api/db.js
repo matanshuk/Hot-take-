@@ -5,7 +5,7 @@
 import { URL_, TOKEN, redis } from './_redis.js'
 import { isAdminSession } from './_admin.js'
 
-const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes', 'review'])
+const COLLECTIONS = new Set(['players', 'convinced', 'dilemmas', 'ratings', 'trials', 'events', 'duels', 'replies', 'notes', 'review', 'discussed'])
 const DELETABLE = new Set(['players', 'dilemmas', 'notes', 'review'])
 // everyone reads these (approved questions join the app), only the admin writes or deletes
 const ADMIN_WRITE = new Set(['review'])

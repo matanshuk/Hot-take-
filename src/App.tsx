@@ -6,7 +6,7 @@ import * as sfx from '@/lib/sfx'
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { AXES } from '@/data/banks'
 import { shiftPct, BUILTIN, CATEGORIES, COUPLE_CATS, DEFAULT_CATS, EXAMPLES, QUICK, QUICK_N, QUIZ, QUIZ_KEYS, archetype, catName, inCats, moreQuestions, testQueue, trialStats, type Arm, didQuiz, matchGroup, matchSolo, matchWord, rankSolo, openness, poolFor, predict, rankDilemmas, ratingStats, scoresFromAnswers, shuffle, varyOrder, withAnswer, type Dilemma, type Mode, type Player, type Scores } from '@/lib/logic'
-import { GROUP, VISITOR, knownGroups, nameGroup, newId, switchGroup, useStore } from '@/lib/store'
+import { GROUP, JOINED_BY_LINK, VISITOR, knownGroups, nameGroup, newId, switchGroup, useStore } from '@/lib/store'
 import { LANG, LANGS, isRTL, joinNames, setLang, t } from '@/lib/i18n'
 import { Avatar, Radar } from '@/components/Radar'
 import { Gauge } from '@/components/Gauge'
@@ -23,6 +23,7 @@ const COLORS = ['#007AFF', '#FF2D55', '#FF9500', '#AF52DE', '#34C759', '#5AC8FA'
 
 type Screen =
   | { k: 'welcome' }
+  | { k: 'invite' }
   | { k: 'group' }
   | { k: 'new' }
   | { k: 'pick' }
@@ -126,6 +127,8 @@ export default function App() {
     } catch {
       /* no url */
     }
+    // a friend opening a group link for the first time lands on their invite, not the generic welcome
+    if (JOINED_BY_LINK) return { k: 'invite' }
     return lsGet(WELCOMED) ? { k: 'group' } : { k: 'welcome' }
   })
   // a challenge link opened while the app is already running
@@ -158,6 +161,7 @@ export default function App() {
   const colorOf = (id: string) => COLORS[Math.max(0, players.findIndex((p) => p.id === id)) % COLORS.length]
 
   const go = (s: Screen) => {
+    confetti.reset()
     setScreen(s)
     window.scrollTo({ top: 0 })
   }
@@ -185,6 +189,20 @@ export default function App() {
               onStart={() => {
                 lsSet(WELCOMED, '1')
                 go(players.length ? { k: 'group' } : { k: 'new' })
+              }}
+            />
+          )}
+          {screen.k === 'invite' && (
+            <InviteScreen
+              store={store}
+              colorOf={colorOf}
+              onJoin={() => {
+                lsSet(WELCOMED, '1')
+                go({ k: 'new' })
+              }}
+              onSkip={() => {
+                lsSet(WELCOMED, '1')
+                go({ k: 'group' })
               }}
             />
           )}
@@ -467,7 +485,7 @@ function WelcomeScreen({ onStart, onFigures, store }: { onStart: () => void; onF
   const steps = [
     { t: t('כל אחד עונה על {n} דילמות', { n: QUICK_N }), s: t('בערך 2 דקות. כל אחד יכול לענות בטלפון שלו.') },
     { t: t('מגלים כמה אתם מתאימים'), s: t('מד הלחץ מראה כמה אתם רחוקים, ואז מגיעה הדילמה.') },
-    { t: t('מתווכחים ורואים מי זז'), s: t('אחרי כל דיון מסמנים כמה השתכנעתם מהצד השני.') },
+    { t: t('מתווכחים ורואים מי זז'), s: t('אחרי כל דיון מסמנים לאן השתכנעתם, והפרופיל מתעדכן.') },
   ]
   return (
     <div className="gutter mx-auto flex min-h-dvh max-w-xl flex-col gap-7 pt-[calc(env(safe-area-inset-top,0px)+16px)] pb-10">
@@ -505,6 +523,49 @@ function WelcomeScreen({ onStart, onFigures, store }: { onStart: () => void; onF
           <ChevronFwd className="size-5 shrink-0 text-muted" />
         </button>
         <InviteButton store={store} />
+      </div>
+    </div>
+  )
+}
+
+/* ---------- invite (a friend opened the group link) ---------- */
+
+function InviteScreen({ store, colorOf, onJoin, onSkip }: { store: Store; colorOf: (id: string) => string; onJoin: () => void; onSkip: () => void }) {
+  const ps = store.players
+  const shown = ps.slice(0, 6)
+  return (
+    <div className="gutter mx-auto flex min-h-dvh max-w-xl flex-col gap-7 pt-[calc(env(safe-area-inset-top,0px)+16px)] pb-10">
+      <LangSwitch className="self-end" />
+      <div className="flex justify-center pt-4">
+        {shown.length ? (
+          <div className="flex -space-x-3 rtl:space-x-reverse">
+            {shown.map((p, i) => (
+              <motion.span key={p.id} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.1 + i * 0.08, type: 'spring', stiffness: 260, damping: 16 }} className="rounded-full ring-4 ring-bg">
+                <Avatar scores={p.scores} color={colorOf(p.id)} size={64} />
+              </motion.span>
+            ))}
+          </div>
+        ) : (
+          <span className="grid size-20 place-items-center rounded-[22px] bg-[#ff9500] text-white shadow-lg">
+            <Users className="size-10" />
+          </span>
+        )}
+      </div>
+      <header className="text-center">
+        <h1 className="text-[32px] leading-[1.15] font-extrabold tracking-tight text-balance">
+          {ps.length ? (ps.length > 1 ? t('{names} מחכים לך בחבורה', { names: names(ps.slice(0, 4)) + (ps.length > 4 ? t(' ועוד {n}', { n: ps.length - 4 }) : '') }) : t('{names} מחכה לך בחבורה', { names: ps[0].name })) : t('הוזמנת לחבורה')}
+        </h1>
+        <p className="mx-auto mt-3 max-w-sm text-[17px] leading-snug text-muted text-pretty">
+          {t('עונים על {n} דילמות, בערך 2 דקות, ואז רואים על מה אתם באמת לא מסכימים.', { n: QUICK_N })}
+        </p>
+      </header>
+      <div className="mt-auto flex flex-col gap-3">
+        <PrimaryButton onClick={onJoin} className="w-full">
+          {t('לענות על השאלון שלי')} <ChevronFwd className="size-5" />
+        </PrimaryButton>
+        <button type="button" onClick={onSkip} className="py-2 text-center text-[16px] text-tint">
+          {t('כבר יש לי פרופיל בחבורה')}
+        </button>
       </div>
     </div>
   )
@@ -1221,7 +1282,17 @@ function PickScreen({ players, dilemmas, picked, setPicked, colorOf, onGo, go }:
   }
   const cats = mode === 'couple' ? COUPLE_CATS : topics
   const [solo, setSolo] = useState<string | null>(null)
-  const toggle = (id: string) => setPicked(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id])
+  // everyone starts selected; once someone taps the list, it's theirs
+  const touched = useRef(false)
+  const pick = (v: string[]) => {
+    touched.current = true
+    setPicked(v)
+  }
+  useEffect(() => {
+    if (!touched.current && sel.length === 0 && players.length >= 2) setPicked(players.map((p) => p.id))
+  }, [players.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [showTopics, setShowTopics] = useState(false)
+  const toggle = (id: string) => pick(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id])
   const [qmode, setQmode] = useState<Mode>('known')
   const selP = players.filter((p) => sel.includes(p.id))
   const missing = selP.filter((p) => !didQuiz(p))
@@ -1285,48 +1356,23 @@ function PickScreen({ players, dilemmas, picked, setPicked, colorOf, onGo, go }:
                 : t('דילמות שעוד לא עניתם עליהן. האפליקציה מנחשת לפי המשושים איזו תלהיט הכי הרבה.')}
             </p>
           </div>
-          {mode === 'couple' ? (
-            <div className="flex items-start gap-3 rounded-[20px] bg-[#ff2d55]/10 p-4">
-              <Heart className="mt-0.5 size-6 shrink-0 fill-[#ff2d55] text-[#ff2d55]" />
-              <p className="text-[15px] leading-snug">
-                <span className="font-semibold">{t('הדברים שעוד לא דיברתם עליהם.')}</span> דילמות על זוגיות, כסף, משפחה ועוד כמה פיקנטיות, מסודרות לפי איפה שאתם הכי רחוקים.
-              </p>
-            </div>
-          ) : (
-            <Group label={t('נושאים')} foot={topics.includes('פוליטיקה') ? undefined : t('פוליטיקה כבויה כברירת מחדל. אפשר להדליק אותה.')}>
-              <div className="flex flex-wrap gap-2 p-3">
-                {CATEGORIES.map((c) => {
-                  const on = topics.includes(c)
-                  return (
-                    <button key={c} type="button" aria-pressed={on} onClick={() => setTopics(on ? (topics.length > 1 ? topics.filter((x) => x !== c) : topics) : [...topics, c])} className={'rounded-full px-3 py-1.5 text-[15px] font-medium transition ' + (on ? 'bg-tint text-white' : 'bg-fill2 text-muted')}>
-                      {catName(c)}
-                    </button>
-                  )
-                })}
-                <button type="button" onClick={() => setTopics(topics.length === CATEGORIES.length ? DEFAULT_CATS : CATEGORIES)} className="px-2 py-1.5 text-[15px] text-tint">
-                  {topics.length === CATEGORIES.length ? t('ברירת מחדל') : t('הכל')}
-                </button>
-              </div>
-            </Group>
-          )}
           <Group
             label={t('משתתפים')}
-            foot={
-              <div className="flex flex-col gap-2">
-                {mode === 'solo' && <span>{t('לוחצים על הכוונת כדי לבחור מי עומד לבד. האפליקציה תחפש דילמות שבהן הוא כנראה בצד אחד וכל השאר בצד השני.')}</span>}
-                <div className="flex gap-4">
-                  <button type="button" className="text-tint" onClick={() => setPicked(players.map((p) => p.id))}>
-                    {t('לבחור את כולם')}
-                  </button>
-                  {sel.length > 0 && (
-                    <button type="button" className="text-tint" onClick={() => setPicked([])}>
-                      {t('לנקות')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            }
+            foot={mode === 'solo' ? t('לוחצים על הכוונת כדי לבחור מי עומד לבד. האפליקציה תחפש דילמות שבהן הוא כנראה בצד אחד וכל השאר בצד השני.') : undefined}
           >
+            <div className="flex items-center gap-4 border-b border-sep/70 px-4 py-2.5 text-[15px]">
+              <span className="flex-1 text-muted">{t('{n} מתוך {m} נבחרו', { n: sel.length, m: players.length })}</span>
+              {sel.length < players.length && (
+                <button type="button" className="text-tint" onClick={() => pick(players.map((p) => p.id))}>
+                  {t('לבחור את כולם')}
+                </button>
+              )}
+              {sel.length > 0 && (
+                <button type="button" className="text-tint" onClick={() => pick([])}>
+                  {t('לנקות')}
+                </button>
+              )}
+            </div>
             {players.map((p, i) => {
               const on = sel.includes(p.id)
               const isSolo = mode === 'solo' && solo === p.id
@@ -1349,7 +1395,7 @@ function PickScreen({ players, dilemmas, picked, setPicked, colorOf, onGo, go }:
                       aria-pressed={isSolo}
                       onClick={() => {
                         setSolo(isSolo ? null : p.id)
-                        if (!on) setPicked([...sel, p.id])
+                        if (!on) pick([...sel, p.id])
                       }}
                       className={'me-3 grid size-10 shrink-0 place-items-center rounded-full transition ' + (isSolo ? 'bg-[#ff2d55] text-white' : 'bg-fill2 text-muted')}
                     >
@@ -1360,6 +1406,38 @@ function PickScreen({ players, dilemmas, picked, setPicked, colorOf, onGo, go }:
               )
             })}
           </Group>
+          {mode === 'couple' ? (
+            <div className="flex items-start gap-3 rounded-[20px] bg-[#ff2d55]/10 p-4">
+              <Heart className="mt-0.5 size-6 shrink-0 fill-[#ff2d55] text-[#ff2d55]" />
+              <p className="text-[15px] leading-snug">
+                <span className="font-semibold">{t('הדברים שעוד לא דיברתם עליהם.')}</span> דילמות על זוגיות, כסף, משפחה ועוד כמה פיקנטיות, מסודרות לפי איפה שאתם הכי רחוקים.
+              </p>
+            </div>
+          ) : (
+            <Group label={t('נושאים')} foot={showTopics && !topics.includes('פוליטיקה') ? t('פוליטיקה כבויה כברירת מחדל. אפשר להדליק אותה.') : undefined}>
+              <button type="button" aria-expanded={showTopics} onClick={() => setShowTopics(!showTopics)} className="flex min-h-[52px] w-full items-center gap-3 px-4 text-start active:bg-fill2">
+                <span className="min-w-0 flex-1 truncate text-[15px] text-muted">
+                  {topics.length === CATEGORIES.length ? t('כל הנושאים') : topics.map(catName).join(', ')}
+                </span>
+                <span className="shrink-0 text-[15px] text-tint">{showTopics ? t('סגירה') : t('שינוי')}</span>
+              </button>
+              {showTopics && (
+              <div className="flex flex-wrap gap-2 border-t border-sep/70 p-3">
+                {CATEGORIES.map((c) => {
+                  const on = topics.includes(c)
+                  return (
+                    <button key={c} type="button" aria-pressed={on} onClick={() => setTopics(on ? (topics.length > 1 ? topics.filter((x) => x !== c) : topics) : [...topics, c])} className={'rounded-full px-3 py-1.5 text-[15px] font-medium transition ' + (on ? 'bg-tint text-white' : 'bg-fill2 text-muted')}>
+                      {catName(c)}
+                    </button>
+                  )
+                })}
+                <button type="button" onClick={() => setTopics(topics.length === CATEGORIES.length ? DEFAULT_CATS : CATEGORIES)} className="px-2 py-1.5 text-[15px] text-tint">
+                  {topics.length === CATEGORIES.length ? t('ברירת מחדל') : t('הכל')}
+                </button>
+              </div>
+              )}
+            </Group>
+          )}
           <div className="glass sticky bottom-[calc(env(safe-area-inset-bottom,0px)+72px)] -mx-2 rounded-3xl p-2">
             <PrimaryButton className={'w-full ' + (mode === 'solo' || mode === 'couple' ? '!bg-[#ff2d55]' : '')} disabled={!ready} onClick={start}>
               {mode === 'couple' && sel.length !== 2
@@ -1426,29 +1504,21 @@ function GaugeScreen({ group, solo, couple, onBack, onNext }: { group: Player[];
           <div className="text-[13px] font-semibold tracking-wide text-white/55">{soloP ? t('כמה {name} מסכים עם כל השאר', { name: soloP.name }) : couple ? t('כמה אתם באמת על אותו גל') : group.length > 2 ? t('ממוצע ההתאמה של כל הזוגות') : t('מד ההתאמה')}</div>
           <h1 className="mt-1 text-[28px] leading-tight font-extrabold tracking-tight text-balance">{soloP ? t('{a} נגד {b}', { a: soloP.name, b: names(others) }) : names(group)}</h1>
         </div>
-        <div className="flex flex-1 items-center">
+        <div className="flex flex-1 items-center" onClick={() => setSkip((s) => s + 1)}>
           <Gauge target={pct} skip={skip} shakeRef={shakeRef} onDone={() => setDone(true)} />
         </div>
         <div className="flex min-h-[132px] flex-col items-center justify-end gap-4">
-          <AnimatePresence mode="wait">
-            {done ? (
-              <motion.div key="done" initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} className="flex w-full flex-col items-center gap-4">
-                <div className="text-center">
-                  <div className="tnum text-[44px] leading-none font-extrabold">{pct}%</div>
-                  <div className="mt-1 text-[20px] font-semibold" style={{ color: glow }}>
-                    {matchWord(pct)}
-                  </div>
-                </div>
-                <button type="button" onClick={onNext} className="h-[54px] w-full max-w-sm rounded-2xl bg-white text-[17px] font-semibold text-black active:scale-[0.98]">
-                  {t('המשך לדילמה')}
-                </button>
-              </motion.div>
-            ) : (
-              <motion.button key="skip" type="button" exit={{ opacity: 0 }} onClick={() => setSkip((s) => s + 1)} className="rounded-full bg-white/12 px-5 py-2 text-[15px] text-white/75">
-                {t('דילוג')}
-              </motion.button>
-            )}
-          </AnimatePresence>
+          {done && (
+            <motion.div initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} className="text-center">
+              <div className="tnum text-[44px] leading-none font-extrabold">{pct}%</div>
+              <div className="mt-1 text-[20px] font-semibold" style={{ color: glow }}>
+                {matchWord(pct)}
+              </div>
+            </motion.div>
+          )}
+          <button type="button" onClick={onNext} className={'h-[54px] w-full max-w-sm rounded-2xl text-[17px] font-semibold active:scale-[0.98] ' + (done ? 'bg-white text-black' : 'bg-white/14 text-white')}>
+            {t('המשך לדילמה')}
+          </button>
         </div>
       </div>
     </div>
@@ -1504,6 +1574,9 @@ function markSeen(key: string) {
   }
 }
 
+/** The person behind a profile: a copy added from a link counts as its original. */
+const personOf = (p: Player) => p.src ?? p.id
+
 const STAR_WORDS = ['', t('משעמם'), t('ככה ככה'), t('סבבה'), t('דיון טוב'), t('ריב אגדי')]
 
 function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store, onBack }: { group: Player[]; solo?: string; mode: Mode; cats: string[]; couple?: boolean; colorOf: (id: string) => string; store: Store; onBack: () => void }) {
@@ -1514,7 +1587,11 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
   // outside "one against everyone", every turn is secretly either the ranking's pick or a random one (see testQueue)
   const [{ queue: ranked, arms }] = useState(() => {
     const list = [...BUILTIN, ...store.dilemmas].filter((d) => inCats(d, cats))
-    const ordered = varyOrder(soloP ? rankSolo(soloP, group.slice(1), list, store.ratings, mode) : rankDilemmas(group, list, store.ratings, mode), readSeen())
+    const varied = varyOrder(soloP ? rankSolo(soloP, group.slice(1), list, store.ratings, mode) : rankDilemmas(group, list, store.ratings, mode), readSeen())
+    // dilemmas these same people already discussed go to the back; someone new in the room makes them fresh again
+    const here = group.map(personOf)
+    const done = new Set(store.discussed.filter((x) => here.every((id) => x.who.includes(id))).map((x) => x.key))
+    const ordered = [...varied.filter((x) => !done.has(x.d.key)), ...varied.filter((x) => done.has(x.d.key))]
     return soloP ? { queue: ordered, arms: {} as Record<string, Arm> } : testQueue(ordered)
   })
   const [k, setK] = useState(0)
@@ -1556,6 +1633,7 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
     })
     if (rows.length) store.addConvinced(rows)
     if (stars) store.addRating(r.d.key, stars)
+    store.addDiscussed(r.d.key, group.map(personOf))
     const arm = arms[r.d.key]
     const vals = Object.values(pos)
     const split = vals.length >= 2 ? (Math.max(...vals) - Math.min(...vals)) / 100 : undefined
@@ -1773,10 +1851,12 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
   const [justAdded, setJustAdded] = useState(false)
   const [ok, setOk] = useState(false)
   const stats = useMemo(() => ratingStats(store.ratings), [store.ratings])
+  // "yours" means this group's own ratings, not everyone's
+  const mine = useMemo(() => ratingStats(store.ratings.filter((r) => r.g === GROUP)), [store.ratings])
   const all = [...store.dilemmas, ...BUILTIN]
   const top = all
-    .filter((d) => stats[d.key])
-    .sort((a, b) => stats[b.key].avg - stats[a.key].avg || stats[b.key].n - stats[a.key].n)
+    .filter((d) => mine[d.key])
+    .sort((a, b) => mine[b.key].avg - mine[a.key].avg || mine[b.key].n - mine[a.key].n)
     .slice(0, 5)
 
   const submit = () => {
@@ -1933,7 +2013,7 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
               <span className="min-w-0 flex-1 text-[15px] leading-snug">{d.text}</span>
               <span className="flex shrink-0 items-center gap-1 text-[15px] font-semibold">
                 <Star className="size-4 fill-[#ffcc00] text-[#ffcc00]" />
-                {stats[d.key].avg.toFixed(1)}
+                {mine[d.key].avg.toFixed(1)}
               </span>
             </Row>
           ))}

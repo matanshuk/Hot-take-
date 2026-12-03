@@ -497,7 +497,7 @@ function CrowdBlock({ crowd, who }: { crowd: Crowd[]; who: string }) {
           {t('חושבים כמוך')}
         </p>
       </div>
-      {crowd.map((c) => (
+      {crowd.slice(1).map((c) => (
         <div key={c.key} className="flex flex-col gap-1.5 border-t border-sep/70 px-4 py-3">
           <div className="flex items-baseline gap-3">
             <p className="line-clamp-2 flex-1 text-[14px] leading-snug">{c.text}</p>

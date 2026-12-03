@@ -141,7 +141,7 @@ export const EXAMPLES: Omit<Player, 'id' | 'createdAt'>[] = [
 /* ---------- dilemmas: built-in bank + ones the group adds ---------- */
 
 export type Dilemma = { key: string; cat: string; text: string; w: Weights; author?: string; custom?: boolean; createdAt?: number; g?: string; ok?: boolean; global?: boolean }
-export type Rating = { id: string; key: string; stars: number; at: number }
+export type Rating = { id: string; key: string; stars: number; at: number; g?: string }
 
 /** Every built-in dilemma ever, retired ones included: old answers to them still shape a profile. */
 export const ALL_BUILTIN: Dilemma[] = DEBATE.map(([cat, text, w], i) => ({ key: 'b' + i, cat, text: TR ? (TR.dilemmas['b' + i] ?? text) : text, w }))

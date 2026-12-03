@@ -19,6 +19,7 @@ const LS_C = 'mahloket-v3-convinced'
 const LS_D = 'mahloket-v3-dilemmas'
 const LS_R = 'mahloket-v3-ratings'
 const LS_T = 'mahloket-v3-trials'
+const LS_DONE = 'mahloket-v3-discussed'
 const LS_E = 'mahloket-v3-events'
 const LS_DU = 'mahloket-v3-duels'
 const LS_RE = 'mahloket-v3-replies'
@@ -116,7 +117,16 @@ function cleanDilemma(id: string, d: any): Dilemma | null {
 function cleanRating(id: string, d: any): Rating | null {
   const s = Number(d?.stars)
   if (!d || typeof d.key !== 'string' || !(s >= 1 && s <= 5)) return null
-  return { id, key: d.key.slice(0, 60), stars: Math.round(s), at: Number(d.at) || 0 }
+  return { id, key: d.key.slice(0, 60), stars: Math.round(s), at: Number(d.at) || 0, ...(typeof d.g === 'string' && /^[A-Za-z0-9]{1,40}$/.test(d.g) ? { g: d.g } : {}) }
+}
+
+/** One dilemma a group finished discussing: who was there (people, not group copies). */
+export type Discussed = { id: string; key: string; who: string[]; g: string; at: number }
+function cleanDiscussed(id: string, d: any): Discussed | null {
+  if (!d || typeof d.key !== 'string' || !Array.isArray(d.who) || typeof d.g !== 'string') return null
+  const who = d.who.filter((x: unknown) => typeof x === 'string' && /^[A-Za-z0-9]{1,40}$/.test(x)).slice(0, 30)
+  if (!who.length) return null
+  return { id, key: d.key.slice(0, 60), who, g: d.g.slice(0, 40), at: Number(d.at) || 0 }
 }
 
 function cleanTrial(id: string, d: any): Trial | null {
@@ -200,9 +210,12 @@ function rememberGroup(id: string, names?: string) {
     /* storage blocked */
   }
 }
+/** True when this page load came from a group link to a group this device hadn't seen before. */
+let invitedHere = false
 /** The group this device is looking at. A #g-<id> link joins that group; inside claude.ai everyone shares "main". */
 export const GROUP: string = (() => {
   const m = typeof location !== 'undefined' ? location.hash.match(/^#g-([A-Za-z0-9]{4,40})$/) : null
+  if (m && !knownGroups().some((k) => k.id === m[1])) invitedHere = true
   let g: string | null = null
   try {
     g = m ? m[1] : localStorage.getItem(LS_G)
@@ -225,7 +238,7 @@ export const GROUP: string = (() => {
   }
   return g
 })()
-export const JOINED_BY_LINK = typeof location !== 'undefined' && /^#g-/.test(location.hash)
+export const JOINED_BY_LINK = invitedHere
 /** Switch this device to another group (or a new one) and reload. */
 export function switchGroup(id?: string) {
   const g = id && GID.test(id) ? id : Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
@@ -263,6 +276,7 @@ export function useStore() {
   const [dilemmas, setDilemmas] = useState<Dilemma[]>(() => readLS<any>(LS_D).map((d) => cleanDilemma(String(d.key).slice(1), d)).filter(Boolean) as Dilemma[])
   const [ratings, setRatings] = useState<Rating[]>(() => readLS<Rating>(LS_R))
   const [trials, setTrials] = useState<Trial[]>(() => readLS<Trial>(LS_T))
+  const [discussedAll, setDiscussed] = useState<Discussed[]>(() => readLS<Discussed>(LS_DONE))
   const [events, setEvents] = useState<AppEvent[]>(() => readLS<AppEvent>(LS_E))
   const [duels, setDuels] = useState<Duel[]>(() => readLS<Duel>(LS_DU))
   const [replies, setReplies] = useState<Reply[]>(() => readLS<Reply>(LS_RE))
@@ -293,6 +307,12 @@ export function useStore() {
         unsubs.push(
           d.collection('dilemmas').orderBy('createdAt').onSnapshot(
             (s: any) => setDilemmas(s.docs.map((x: any) => cleanDilemma(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('discussed').onSnapshot(
+            (s: any) => setDiscussed(s.docs.map((x: any) => cleanDiscussed(x.id, x.data())).filter(Boolean)),
             () => {},
           ),
         )
@@ -456,7 +476,7 @@ export function useStore() {
 
   const addRating = useCallback(
     async (key: string, stars: number) => {
-      const r = { id: newId(), key, stars, at: Date.now() }
+      const r = { id: newId(), key, stars, at: Date.now(), g: GROUP }
       setRatings((cur) => {
         const next = [...cur, r]
         if (!db) writeLS(LS_R, next)
@@ -493,6 +513,28 @@ export function useStore() {
     },
     [db],
   )
+
+  /** Marks a dilemma as done for these people, so the same people don't get it again. */
+  const addDiscussed = useCallback(
+    async (key: string, who: string[]) => {
+      const row: Discussed = { id: newId(), key, who: [...new Set(who)].sort(), g: GROUP, at: Date.now() }
+      setDiscussed((cur) => {
+        const next = [...cur, row]
+        if (!db) writeLS(LS_DONE, next.slice(-500))
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('discussed').doc(id).set(body)
+        } catch {
+          /* only affects ordering next time */
+        }
+      }
+    },
+    [db],
+  )
+  const discussed = useMemo(() => discussedAll.filter((x) => x.g === GROUP), [discussedAll])
 
   const logEvent = useCallback(
     async (type: string, ref?: string) => {
@@ -621,5 +663,5 @@ export function useStore() {
       return o ? { ...p, name: o.name, scores: o.scores, answers: { ...(p.answers ?? {}), ...(o.answers ?? {}) } } : p
     })
   }, [players])
-  return { players: groupPlayers, allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  return { players: groupPlayers, allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, discussed, addDiscussed, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }

@@ -147,7 +147,7 @@ export function Gauge({ target, onDone, skip, shakeRef }: { target: number; onDo
 
   useEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    const dur = reduce ? 900 : 1600 + (100 - target) * 95
+    const dur = reduce ? 900 : 1400 + (100 - target) * 35
     const start = performance.now()
     let raf = 0
     const parts: P[] = []
