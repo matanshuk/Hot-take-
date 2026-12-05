@@ -45,9 +45,12 @@ const myDuelIds = (): string[] => {
 export const duelLink = (id: string) => (ON_WEB ? `${APP_URL}?lang=${LANG}#c-${id}` : `${APP_URL}#c-${id}`)
 const textOf = (key: string): Dilemma | undefined => BUILTIN.find((d) => d.key === key) ?? ALL_BUILTIN.find((d) => d.key === key)
 
-/** 7 questions that split people: the group questionnaire's dilemmas, no politics, shuffled. */
+/** Sci-fi and "would you take the money" questions: fun to argue about, but they say little about a friend. */
+const DUEL_SKIP = new Set(['b22', 'b49', 'b50', 'b51'])
+
+/** 7 questions that split people: the group questionnaire's dilemmas, no politics, no fantasy or buyouts, shuffled. */
 function pickQuestions(): string[] {
-  const pool = QUIZ.filter((d) => d.cat !== 'פוליטיקה' && BUILTIN.some((b) => b.key === d.key))
+  const pool = QUIZ.filter((d) => d.cat !== 'פוליטיקה' && !DUEL_SKIP.has(d.key) && BUILTIN.some((b) => b.key === d.key))
   return shuffle(pool)
     .slice(0, DUEL_N)
     .map((d) => d.key)

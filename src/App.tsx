@@ -1591,8 +1591,13 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
     // dilemmas these same people already discussed go to the back; someone new in the room makes them fresh again
     const here = group.map(personOf)
     const done = new Set(store.discussed.filter((x) => here.every((id) => x.who.includes(id))).map((x) => x.key))
-    const ordered = [...varied.filter((x) => !done.has(x.d.key)), ...varied.filter((x) => done.has(x.d.key))]
-    return soloP ? { queue: ordered, arms: {} as Record<string, Arm> } : testQueue(ordered)
+    const fresh = varied.filter((x) => !done.has(x.d.key))
+    const stale = varied.filter((x) => done.has(x.d.key))
+    if (soloP) return { queue: [...fresh, ...stale], arms: {} as Record<string, Arm> }
+    // the hidden test's random pick must stay inside each part, or an old dilemma can jump to the front
+    const a = testQueue(fresh)
+    const b = testQueue(stale)
+    return { queue: [...a.queue, ...b.queue], arms: { ...b.arms, ...a.arms } }
   })
   const [k, setK] = useState(0)
   const [conv, setConv] = useState<Record<string, number>>({})
