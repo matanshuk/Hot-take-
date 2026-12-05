@@ -17,7 +17,7 @@ import { ReviewScreen } from './Review'
 
 // arrows that point forward/back in the reading direction
 export const ChevronFwd = isRTL ? ChevronL : ChevronR
-const ChevronBack = isRTL ? ChevronR : ChevronL
+export const ChevronBack = isRTL ? ChevronR : ChevronL
 
 const COLORS = ['#007AFF', '#FF2D55', '#FF9500', '#AF52DE', '#34C759', '#5AC8FA', '#FFCC00', '#FF3B30']
 
@@ -934,6 +934,9 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
           >
             {t('להמשיך עוד {n}', { n: QUIZ.length - QUICK_N })}
           </button>
+          <button type="button" className="py-1 text-[15px] text-muted" onClick={() => setCheckpoint(false)}>
+            {t('חזרה לשאלה הקודמת')}
+          </button>
         </div>
       </div>
     )
@@ -956,8 +959,15 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
             <X className="size-5" strokeWidth={2.4} />
           </button>
         )}
-        <span className="tnum text-[15px] font-medium text-muted">
-          {inQuick ? idx + 1 : rest ? idx + 1 : idx + 1 - QUICK_N} / {inQuick || rest ? total : total - QUICK_N}
+        <span className="flex items-center gap-3">
+          {idx > 0 && !confirmExit && (
+            <button type="button" onClick={() => setIdx(idx - 1)} className="flex items-center gap-0.5 rounded-full bg-fill2 py-1.5 ps-2 pe-3 text-[15px] font-medium text-tint">
+              <ChevronBack className="size-4" strokeWidth={2.4} /> {t('הקודמת')}
+            </button>
+          )}
+          <span className="tnum text-[15px] font-medium text-muted">
+            {inQuick ? idx + 1 : rest ? idx + 1 : idx + 1 - QUICK_N} / {inQuick || rest ? total : total - QUICK_N}
+          </span>
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-fill2">
@@ -992,10 +1002,7 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
           </div>
         </motion.div>
       </AnimatePresence>
-      <div className="mt-auto flex items-center justify-between pt-4">
-        <button type="button" disabled={idx === 0} onClick={() => setIdx(idx - 1)} className="flex items-center gap-1 text-[17px] text-tint disabled:opacity-30">
-          <ChevronBack className="size-5" /> {t('הקודמת')}
-        </button>
+      <div className="mt-auto flex items-center justify-center pt-4">
         <button type="button" className="text-[13px] text-muted underline-offset-2 hover:underline" onClick={() => setManual(true)}>
           {t('הכנסת ערכים ידנית')}
         </button>

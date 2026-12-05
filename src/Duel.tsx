@@ -7,7 +7,7 @@ import { DIR, LANG, isRTL, t } from '@/lib/i18n'
 import { ON_WEB } from '@/lib/httpdb'
 import { VISITOR, newId, type Duel, type Reply } from '@/lib/store'
 import { isAdmin, signedIn, syncAccount } from '@/lib/account'
-import { APP_URL, BackButton, GoogleSave, ChevronFwd, ConvSlider, Group, LargeTitle, Page, PrimaryButton, Row, agreeWord, type Go, type Store } from './App'
+import { APP_URL, BackButton, GoogleSave, ChevronBack, ChevronFwd, ConvSlider, Group, LargeTitle, Page, PrimaryButton, Row, agreeWord, type Go, type Store } from './App'
 
 /* A friend challenge: answer 7 dilemmas, send a link, the friend answers the same 7,
    and both see where they really disagree, plus where each stands against everyone. */
@@ -176,7 +176,12 @@ function Ask({ keys, color, badge, onDone, onExit }: { keys: string[]; color: st
           <X className="size-5" strokeWidth={2.4} />
         </button>
         <span className="flex items-center gap-2 text-[15px] font-medium text-muted">
-          <span className="max-w-[12rem] truncate">{badge}</span>
+          {idx > 0 && (
+            <button type="button" onClick={() => setIdx(idx - 1)} className="flex items-center gap-0.5 rounded-full bg-fill2 py-1.5 ps-2 pe-3 font-medium text-tint">
+              <ChevronBack className="size-4" strokeWidth={2.4} /> {t('הקודמת')}
+            </button>
+          )}
+          <span className="max-w-[9rem] truncate">{badge}</span>
           <span className="tnum">
             {idx + 1} / {keys.length}
           </span>

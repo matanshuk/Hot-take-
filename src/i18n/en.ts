@@ -124,6 +124,7 @@ export const EN_UI: Record<string, string> = {
   'הפעלת צלילים': 'Sound on',
   'הפרופיל הזה לא בנוי מתשובות לדילמות, אז אי אפשר לשחק איתו ב"שאלות שאנחנו מכירים".': 'This profile isn\'t built from dilemma answers, so it can\'t play "Questions we know".',
   'הקודמת': 'Back',
+  'חזרה לשאלה הקודמת': 'Back to the last question',
   'הקישור הועתק. תדביקו אותו בקבוצה.': 'Link copied. Paste it in your group chat.',
   'השאלה שהכי שווה להתווכח עליה': 'The question most worth arguing about',
   'השאלות שאף אחד לא מעז לשאול, מגיל 18': 'The questions nobody dares to ask. 18+',
