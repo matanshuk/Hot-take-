@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import confetti from 'canvas-confetti'
 import { BarChart3, Check, ChevronDown, Copy, Gift, Globe2, Lock, Share2, Swords, X } from 'lucide-react'
 import { ALL_BUILTIN, BUILTIN, QUIZ, catName, shuffle, type Dilemma } from '@/lib/logic'
+import { EST_AGREE, PICKED, REAL_AFTER } from '@/data/picked'
 import { DIR, LANG, isRTL, t } from '@/lib/i18n'
 import { ON_WEB } from '@/lib/httpdb'
 import { VISITOR, newId, type Duel, type Reply } from '@/lib/store'
@@ -42,18 +43,21 @@ const myDuelIds = (): string[] => {
 }
 
 // on the website the link also carries the language, so a friend sees the challenge in the language it was written in
-export const duelLink = (id: string) => (ON_WEB ? `${APP_URL}?lang=${LANG}#c-${id}` : `${APP_URL}#c-${id}`)
+// /c/<id> goes through api/share.js first, so WhatsApp and iMessage show a real preview card
+export const duelLink = (id: string) => (ON_WEB ? `${APP_URL}c/${id}?lang=${LANG}` : `${APP_URL}#c-${id}`)
 const textOf = (key: string): Dilemma | undefined => BUILTIN.find((d) => d.key === key) ?? ALL_BUILTIN.find((d) => d.key === key)
 
 /** Sci-fi and "would you take the money" questions: fun to argue about, but they say little about a friend. */
 const DUEL_SKIP = new Set(['b22', 'b49', 'b50', 'b51'])
 
-/** 7 questions that split people: the group questionnaire's dilemmas, no politics, no fantasy or buyouts, shuffled. */
-function pickQuestions(): string[] {
-  const pool = QUIZ.filter((d) => d.cat !== 'פוליטיקה' && !DUEL_SKIP.has(d.key) && BUILTIN.some((b) => b.key === d.key))
-  return shuffle(pool)
-    .slice(0, DUEL_N)
-    .map((d) => d.key)
+/** Dilemmas a challenge may use: the group questionnaire's, no politics, no fantasy or buyouts. */
+export const DUEL_POOL = new Set(QUIZ.filter((d) => d.cat !== 'פוליטיקה' && !DUEL_SKIP.has(d.key) && BUILTIN.some((b) => b.key === d.key)).map((d) => d.key))
+
+/** 7 questions that split people, shuffled. Answers given while playing alone ("pre") come first and aren't asked again. */
+function pickQuestions(pre: string[] = []): string[] {
+  const first = pre.filter((k) => DUEL_POOL.has(k)).slice(0, DUEL_N)
+  const rest = shuffle([...DUEL_POOL].filter((k) => !first.includes(k)))
+  return [...first, ...rest].slice(0, DUEL_N)
 }
 
 /* ---------- math ---------- */
@@ -72,16 +76,29 @@ function compareAnswers(me: Record<string, number>, them: Record<string, number>
   return { rows, match, disagree: rows.filter((r) => r.split).length }
 }
 
-/** Every answer anyone gave to this dilemma: group players, challenges and replies. */
-function allAnswers(store: Store, key: string, skip?: { duel?: string; reply?: string }): number[] {
+/** Every answer anyone gave to this dilemma: group players, challenges, replies and solo play (not this device's own). */
+export function allAnswers(store: Store, key: string, skip?: { duel?: string; reply?: string }): number[] {
   const out: number[] = []
+  for (const s of store.solos) if (s.id !== VISITOR && s.a[key] !== undefined) out.push(s.a[key])
   for (const p of store.allPlayers) if (!p.example && p.answers?.[key] !== undefined) out.push(p.answers[key])
   for (const d of store.duels) if (d.id !== skip?.duel && d.a[key] !== undefined) out.push(d.a[key])
   for (const r of store.replies) if (r.id !== skip?.reply && r.a[key] !== undefined) out.push(r.a[key])
   return out
 }
 
-type Crowd = { key: string; text: string; same: number; n: number }
+/**
+ * The split for one dilemma: real answers once there are REAL_AFTER of them, before that our estimate
+ * (est: true, the screen says so). With no estimate, real answers from 3 on.
+ */
+export function crowdSplit(store: Store, key: string, skip?: { duel?: string; reply?: string }): { yes: number; n: number; est: boolean } | null {
+  const real = allAnswers(store, key, skip).filter((x) => x !== 50)
+  const guess = PICKED.find((p) => p.id === key)?.est ?? EST_AGREE[key]
+  if (real.length >= REAL_AFTER || (guess === undefined && real.length >= 3)) return { yes: Math.round((real.filter((x) => x > 50).length / real.length) * 100), n: real.length, est: false }
+  if (guess !== undefined) return { yes: guess, n: real.length, est: true }
+  return null
+}
+
+type Crowd = { key: string; text: string; same: number; n: number; est: boolean }
 /** For each answer: what share of everyone else is on the same side. Undecided answers don't count. */
 function crowdOf(store: Store, mine: Record<string, number>, keys: string[], skip?: { duel?: string; reply?: string }): Crowd[] {
   const out: Crowd[] = []
@@ -89,19 +106,21 @@ function crowdOf(store: Store, mine: Record<string, number>, keys: string[], ski
     const v = mine[k]
     const d = textOf(k)
     if (v === undefined || v === 50 || !d) continue
-    const others = allAnswers(store, k, skip).filter((x) => x !== 50)
-    if (others.length < 3) continue
-    const same = others.filter((x) => (x - 50) * (v - 50) > 0).length
-    out.push({ key: k, text: d.text, same: Math.round((same / others.length) * 100), n: others.length })
+    const split = crowdSplit(store, k, skip)
+    if (!split) continue
+    out.push({ key: k, text: d.text, same: v > 50 ? split.yes : 100 - split.yes, n: split.n, est: split.est })
   }
   return out.sort((a, b) => a.same - b.same)
 }
 
 /* ---------- share ---------- */
 
+const duelText = (from: string) => t('{name} כאן. עניתי על 7 דילמות, בוא נראה על מה נתווכח 🔥', { name: from })
+const whatsapp = (text: string, url: string) => `https://wa.me/?text=${encodeURIComponent(text + '\n' + url)}`
+
 async function shareLink(id: string, from: string): Promise<'shared' | 'copied' | 'failed'> {
   const url = duelLink(id)
-  const text = t('{name} מאתגר אותך: 7 דילמות, דקה אחת. נראה על מה אנחנו לא מסכימים 🔥', { name: from })
+  const text = duelText(from)
   try {
     if (navigator.share) {
       await navigator.share({ title: t('שנוי במחלוקת'), text, url })
@@ -118,6 +137,14 @@ async function shareLink(id: string, from: string): Promise<'shared' | 'copied' 
   }
 }
 
+export function WhatsAppIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden="true">
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z" />
+    </svg>
+  )
+}
+
 function ShareLinkButton({ duel, store }: { duel: Duel; store: Store }) {
   const [msg, setMsg] = useState<string | null>(null)
   return (
@@ -132,6 +159,15 @@ function ShareLinkButton({ duel, store }: { duel: Duel; store: Store }) {
       >
         <Share2 className="size-5" /> {t('לשלוח לחבר')}
       </PrimaryButton>
+      <a
+        href={whatsapp(duelText(duel.from), duelLink(duel.id))}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => store.logEvent('duel_send', duel.id + ':whatsapp')}
+        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-[17px] font-semibold text-white transition active:scale-[0.98]"
+      >
+        <WhatsAppIcon /> {t('לשלוח בוואטסאפ')}
+      </a>
       {msg && <span className="text-center text-[13px] text-muted">{msg}</span>}
       <button
         type="button"
@@ -294,25 +330,33 @@ export function DuelHome({ store, go }: { store: Store; go: Go }) {
 
 /* ---------- create ---------- */
 
-export function DuelNew({ store, go }: { store: Store; go: Go }) {
+export function DuelNew({ store, go, pre }: { store: Store; go: Go; pre?: Record<string, number> }) {
   const [name, setName] = useState<string | null>(null)
-  const keys = useMemo(pickQuestions, [])
-  if (!name) return <NameForm title={t('אתגר חבר')} sub={t('קודם אתה עונה על 7 דילמות. אחר כך שולחים לחבר, והוא עונה על אותן שאלות.')} cta={t('בוא נתחיל')} onGo={setName} back={() => go({ k: 'duel' })} />
-  return (
-    <Ask
-      keys={keys}
-      color={ME_COLOR}
-      badge={name}
-      onExit={() => go({ k: 'duel' })}
-      onDone={(a) => {
-        const row: Duel = { id: newId(), from: name, qs: keys, a, lang: LANG, vid: VISITOR, at: Date.now() }
-        store.addDuel(row)
-        lsSet(MINE_KEY, JSON.stringify([...myDuelIds(), row.id].slice(-50)))
-        store.logEvent('duel_create', row.id)
-        go({ k: 'duelView', id: row.id, fresh: true })
-      }}
-    />
-  )
+  const keys = useMemo(() => pickQuestions(Object.keys(pre ?? {})), [pre])
+  const have = keys.filter((k) => pre?.[k] !== undefined)
+  const ask = keys.filter((k) => pre?.[k] === undefined)
+  const sub = have.length
+    ? t('כבר ענית על {a} מתוך 7. עוד {b} ושולחים לחבר, והוא עונה על אותן שאלות.', { a: have.length, b: ask.length })
+    : t('קודם אתה עונה על 7 דילמות. אחר כך שולחים לחבר, והוא עונה על אותן שאלות.')
+  const finish = (from: string, got: Record<string, number>) => {
+    const a = { ...Object.fromEntries(have.map((k) => [k, pre![k]])), ...got }
+    const row: Duel = { id: newId(), from, qs: keys, a, lang: LANG, vid: VISITOR, at: Date.now() }
+    store.addDuel(row)
+    lsSet(MINE_KEY, JSON.stringify([...myDuelIds(), row.id].slice(-50)))
+    store.logEvent('duel_create', row.id)
+    go({ k: 'duelView', id: row.id, fresh: true })
+  }
+  if (!name)
+    return (
+      <NameForm
+        title={t('אתגר חבר')}
+        sub={sub}
+        cta={ask.length ? t('בוא נתחיל') : t('ליצור את האתגר')}
+        onGo={(n) => (ask.length ? setName(n) : finish(n, {}))}
+        back={() => go({ k: 'duel' })}
+      />
+    )
+  return <Ask keys={ask} color={ME_COLOR} badge={name} onExit={() => go({ k: 'duel' })} onDone={(got) => finish(name, got)} />
 }
 
 /* ---------- the creator's view: link + replies ---------- */
@@ -494,7 +538,7 @@ function CrowdBlock({ crowd, who }: { crowd: Crowd[]; who: string }) {
     )
   const low = crowd[0]
   return (
-    <Group label={t('אתה נגד כולם')} foot={t('מתוך כל מי שענה על אותן שאלות באפליקציה. מי שסימן "אין לי דעה" לא נספר.')}>
+    <Group label={t('אתה נגד כולם')} foot={crowd.some((c) => c.est) ? t('עד שיש {n} תשובות לשאלה, מוצגת הערכה ראשונית שלנו. אחר כך, התשובות האמיתיות באפליקציה.', { n: REAL_AFTER }) : t('מתוך כל מי שענה על אותן שאלות באפליקציה. מי שסימן "אין לי דעה" לא נספר.')}>
       <div className="flex flex-col gap-2 p-4">
         <span className="text-[13px] font-semibold text-muted">{low.same < 50 ? t('כאן {name} במיעוט', { name: who }) : t('אפילו בשאלה הכי שנויה במחלוקת, רוב האנשים איתך')}</span>
         <p className="text-[18px] leading-snug font-bold">{low.text}</p>

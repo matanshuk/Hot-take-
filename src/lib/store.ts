@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { AXES, MOVED_TO_BANK } from '@/data/banks'
 import { CANDIDATES } from '@/data/candidates'
+import { PICKED } from '@/data/picked'
 import { LANG, t } from './i18n'
 import { ON_WEB, httpDb } from './httpdb'
 import type { Convinced, Dilemma, Player, Rating, Scores, Trial } from './logic'
@@ -24,6 +25,7 @@ const LS_E = 'mahloket-v3-events'
 const LS_DU = 'mahloket-v3-duels'
 const LS_RE = 'mahloket-v3-replies'
 const LS_NO = 'mahloket-v3-notes'
+const LS_SO = 'mahloket-v3-solo'
 
 /** A friend challenge: someone answered a few dilemmas and sent the link. */
 export type Duel = { id: string; from: string; qs: string[]; a: Record<string, number>; lang: string; vid: string; at: number }
@@ -32,6 +34,8 @@ export type Duel = { id: string; from: string; qs: string[]; a: Record<string, n
 export type Note = { id: string; q: string; tags: string[]; text: string; name: string; lang: string; vid: string; at: number }
 /** The owner's decision on a researched candidate question; he/en hold an edited wording. */
 export type Review = { id: string; s: 'new' | 'ok' | 'drop'; he?: string; en?: string; at: number }
+/** A visitor's answers when playing alone (first visit): one row per device, counts in 'you vs everyone'. */
+export type Solo = { id: string; a: Record<string, number>; lang: string; at: number }
 export type Reply = { id: string; cid: string; name: string; a: Record<string, number>; vid: string; at: number }
 
 /** Something worth counting for the launch test: an open, a share, a click on a pack that isn't for sale yet... */
@@ -179,6 +183,11 @@ function cleanReply(id: string, d: any): Reply | null {
   return { id, cid: d.cid.slice(0, 40), name: d.name.slice(0, 20), a: cleanAnswers(d.a), vid: typeof d.vid === 'string' ? d.vid.slice(0, 20) : '', at: Number(d.at) || 0 }
 }
 
+function cleanSolo(id: string, d: any): Solo | null {
+  if (!d || typeof d.a !== 'object') return null
+  return { id, a: cleanAnswers(d.a), lang: typeof d.lang === 'string' ? d.lang.slice(0, 5) : '', at: Number(d.at) || 0 }
+}
+
 function adminView() {
   try {
     return localStorage.getItem('mahloket-admin') === '1' && !!localStorage.getItem('mahloket-session')
@@ -280,6 +289,7 @@ export function useStore() {
   const [events, setEvents] = useState<AppEvent[]>(() => readLS<AppEvent>(LS_E))
   const [duels, setDuels] = useState<Duel[]>(() => readLS<Duel>(LS_DU))
   const [replies, setReplies] = useState<Reply[]>(() => readLS<Reply>(LS_RE))
+  const [solos, setSolos] = useState<Solo[]>(() => readLS<Solo>(LS_SO))
   const [notes, setNotes] = useState<Note[]>(() => readLS<Note>(LS_NO))
   const [reviews, setReviews] = useState<Review[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -338,6 +348,12 @@ export function useStore() {
         unsubs.push(
           d.collection('duels').onSnapshot(
             (s: any) => setDuels(s.docs.map((x: any) => cleanDuel(x.id, x.data())).filter(Boolean)),
+            () => {},
+          ),
+        )
+        unsubs.push(
+          d.collection('solo').onSnapshot(
+            (s: any) => setSolos(s.docs.map((x: any) => cleanSolo(x.id, x.data())).filter(Boolean)),
             () => {},
           ),
         )
@@ -575,6 +591,27 @@ export function useStore() {
     [db],
   )
 
+  // the visitor's solo answers: one row per device, rewritten as they answer more
+  const saveSolo = useCallback(
+    async (a: Record<string, number>) => {
+      const row: Solo = { id: VISITOR, a, lang: LANG, at: Date.now() }
+      setSolos((cur) => {
+        const next = [...cur.filter((x) => x.id !== VISITOR), row]
+        if (!db) writeLS(LS_SO, next)
+        return next
+      })
+      if (db) {
+        const { id, ...body } = row
+        try {
+          await db.collection('solo').doc(id).set(body)
+        } catch {
+          /* the answer still shows on this device */
+        }
+      }
+    },
+    [db],
+  )
+
   const addNote = useCallback(
     async (row: Note) => {
       setNotes((cur) => {
@@ -633,7 +670,13 @@ export function useStore() {
       if (r?.s !== 'ok') return []
       const text = LANG === 'he' ? (r.he ?? c.he) : LANG === 'en' ? (r.en ?? c.en) : ''
       return text ? [{ key: 'c' + c.id, cat: c.cat, text, w: c.w, global: true }] : []
-    })
+    }).concat(
+      // the owner's own picks are always in, no review step
+      PICKED.flatMap((p): Dilemma[] => {
+        const text = LANG === 'he' ? p.he : LANG === 'en' ? p.en : ''
+        return text ? [{ key: p.id, cat: p.cat, text, w: p.w ?? {}, global: true }] : []
+      }),
+    )
   }, [reviews])
 
   const addReply = useCallback(
@@ -663,5 +706,5 @@ export function useStore() {
       return o ? { ...p, name: o.name, scores: o.scores, answers: { ...(p.answers ?? {}), ...(o.answers ?? {}) } } : p
     })
   }, [players])
-  return { players: groupPlayers, allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, discussed, addDiscussed, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
+  return { players: groupPlayers, allPlayers: players, dilemmas: [...dilemmas.filter(inGroup), ...approved], allDilemmas: dilemmas, reviews, setReview, duels, replies, solos, saveSolo, addDuel, addReply, notes, addNote, removeNote, events, logEvent, db: !!db, trials, addTrial, discussed, addDiscussed, convinced, ratings, addPlayer, removePlayer, addConvinced, addDilemma, removeDilemma, addRating, shared: !!db, error }
 }
