@@ -1,6 +1,6 @@
 // Turns dist/index.html into the artifact page format (no html/head/body wrapper).
 import fs from 'node:fs'
-const html = fs.readFileSync('dist/index.html', 'utf8')
+const html = fs.readFileSync(fs.existsSync('dist/index.html') ? 'dist/index.html' : 'dist/he.html', 'utf8')
 const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
 const scripts = [...html.matchAll(/<script type="module"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1])
 if (!scripts.length) throw new Error('no script found')

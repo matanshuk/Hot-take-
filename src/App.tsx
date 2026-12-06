@@ -12,12 +12,13 @@ import { Avatar, Radar } from '@/components/Radar'
 import { Gauge } from '@/components/Gauge'
 import { ON_WEB } from '@/lib/httpdb'
 import { accountName, clientId, isAdmin, loadGoogle, signInWithGoogle, signOut, signedIn, syncAccount } from '@/lib/account'
-import { DuelAnswer, DuelHome, DuelNew, DuelView, MetricsScreen } from './Duel'
+import { DuelAnswer, DuelHome, DuelNew, DuelView, MetricsScreen, WhatsAppIcon } from './Duel'
+import { PlayScreen } from './Play'
 import { ReviewScreen } from './Review'
 
 // arrows that point forward/back in the reading direction
 export const ChevronFwd = isRTL ? ChevronL : ChevronR
-const ChevronBack = isRTL ? ChevronR : ChevronL
+export const ChevronBack = isRTL ? ChevronR : ChevronL
 
 const COLORS = ['#007AFF', '#FF2D55', '#FF9500', '#AF52DE', '#34C759', '#5AC8FA', '#FFCC00', '#FF3B30']
 
@@ -32,7 +33,8 @@ type Screen =
   | { k: 'profile'; id: string }
   | { k: 'gauge'; ids: string[]; solo?: string; mode: Mode; cats: string[]; couple?: boolean }
   | { k: 'duel' }
-  | { k: 'duelNew' }
+  | { k: 'duelNew'; pre?: Record<string, number> }
+  | { k: 'play' }
   | { k: 'duelView'; id: string; fresh?: boolean }
   | { k: 'duelAnswer'; id: string }
   | { k: 'metrics' }
@@ -62,11 +64,13 @@ function lsSet(k: string, v: string) {
 }
 
 /** Opens the phone's share sheet; falls back to copying the link. Returns what happened. */
-export const groupLink = () => (ON_WEB ? `${APP_URL}?lang=${LANG}#g-${GROUP}` : `${APP_URL}#g-${GROUP}`)
+// /g/<id> goes through api/share.js first, so the link shows a preview card in WhatsApp and iMessage
+export const groupLink = () => (ON_WEB ? `${APP_URL}g/${GROUP}?lang=${LANG}` : `${APP_URL}#g-${GROUP}`)
 /** A link that opens these profiles for anyone, without joining the group. */
 export const profilesLink = (ids: string[]) => (ON_WEB ? `${APP_URL}?lang=${LANG}#p-${ids.join('.')}` : `${APP_URL}#p-${ids.join('.')}`)
 const PROFILES_HASH = /^#p-([A-Za-z0-9]{4,40}(?:\.[A-Za-z0-9]{4,40}){0,19})$/
-const shareInvite = () => shareLink(t('בוא תענה על 12 דילמות (2 דקות), ונגלה על מה אנחנו הכי לא מסכימים 🔥'), groupLink())
+const INVITE_TEXT = 'בוא תענה על 12 דילמות (2 דקות), ונגלה על מה אנחנו הכי לא מסכימים 🔥'
+const shareInvite = () => shareLink(t(INVITE_TEXT), groupLink())
 function shareProfiles(ps: Player[]) {
   const text = ps.length === 1 ? t('זה הפרופיל של {name}. בוא תראה, ותעשה אחד משלך 🔥', { name: ps[0].name }) : t('הפרופילים של {names}. בוא תראה איפה אתה נופל ביניהם 🔥', { names: joinNames(ps.map((p) => p.name)) })
   return shareLink(text, profilesLink(ps.map((p) => p.id)))
@@ -91,7 +95,7 @@ async function shareLink(text: string, APP_URL: string): Promise<'shared' | 'cop
 export function InviteButton({ className = '', store }: { className?: string; store?: Store }) {
   const [msg, setMsg] = useState<string | null>(null)
   return (
-    <div className={'flex flex-col items-center gap-1 ' + className}>
+    <div className={'flex flex-col items-center gap-2 ' + className}>
       <button
         type="button"
         onClick={async () => {
@@ -105,6 +109,15 @@ export function InviteButton({ className = '', store }: { className?: string; st
       >
         <Share2 className="size-5" /> {t('הזמנת חברים')}
       </button>
+      <a
+        href={`https://wa.me/?text=${encodeURIComponent(t(INVITE_TEXT) + '\n' + groupLink())}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => store?.logEvent('invite', 'whatsapp')}
+        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] px-6 text-[17px] font-semibold text-white transition active:scale-[0.98]"
+      >
+        <WhatsAppIcon /> {t('הזמנה בוואטסאפ')}
+      </a>
       {msg && <span className="text-center text-[13px] break-all text-muted">{msg}</span>}
     </div>
   )
@@ -129,7 +142,8 @@ export default function App() {
     }
     // a friend opening a group link for the first time lands on their invite, not the generic welcome
     if (JOINED_BY_LINK) return { k: 'invite' }
-    return lsGet(WELCOMED) ? { k: 'group' } : { k: 'welcome' }
+    // a first-time visitor plays right away: no name, no group, no sign-in
+    return lsGet(WELCOMED) ? { k: 'group' } : { k: 'play' }
   })
   // a challenge link opened while the app is already running
   useEffect(() => {
@@ -233,7 +247,23 @@ export default function App() {
           {screen.k === 'profile' && <ProfileScreen id={screen.id} store={store} colorOf={colorOf} go={go} />}
           {screen.k === 'dilemmas' && <DilemmasScreen store={store} go={go} />}
           {screen.k === 'duel' && <DuelHome store={store} go={go} />}
-          {screen.k === 'duelNew' && <DuelNew store={store} go={go} />}
+          {screen.k === 'duelNew' && <DuelNew store={store} go={go} pre={screen.pre} />}
+          {screen.k === 'play' && (
+            <PlayScreen
+              store={store}
+              onChallenge={(pre) => {
+                lsSet(WELCOMED, '1')
+                store.logEvent('solo_cta', 'duel')
+                go({ k: 'duelNew', pre })
+              }}
+              onGroup={() => {
+                lsSet(WELCOMED, '1')
+                store.logEvent('solo_cta', 'group')
+                go(players.length ? { k: 'group' } : { k: 'new' })
+              }}
+              onMenu={() => go({ k: 'welcome' })}
+            />
+          )}
           {screen.k === 'duelView' && <DuelView id={screen.id} fresh={screen.fresh} store={store} go={go} />}
           {screen.k === 'duelAnswer' && <DuelAnswer id={screen.id} store={store} go={go} />}
           {screen.k === 'metrics' && <MetricsScreen store={store} go={go} />}
@@ -466,7 +496,7 @@ export function GoogleSave({ empty, onChange }: { empty: boolean; onChange: () =
 }
 
 /** Language picker: a small pill with the other languages. Switching reloads the page. */
-function LangSwitch({ className = '' }: { className?: string }) {
+export function LangSwitch({ className = '' }: { className?: string }) {
   return (
     <div className={'flex items-center gap-1 rounded-full bg-fill2 p-1 text-[13px] font-semibold ' + className}>
       <Globe className="ms-1.5 size-4 text-muted" aria-hidden="true" />
@@ -934,6 +964,9 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
           >
             {t('להמשיך עוד {n}', { n: QUIZ.length - QUICK_N })}
           </button>
+          <button type="button" className="py-1 text-[15px] text-muted" onClick={() => setCheckpoint(false)}>
+            {t('חזרה לשאלה הקודמת')}
+          </button>
         </div>
       </div>
     )
@@ -956,8 +989,15 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
             <X className="size-5" strokeWidth={2.4} />
           </button>
         )}
-        <span className="tnum text-[15px] font-medium text-muted">
-          {inQuick ? idx + 1 : rest ? idx + 1 : idx + 1 - QUICK_N} / {inQuick || rest ? total : total - QUICK_N}
+        <span className="flex items-center gap-3">
+          {idx > 0 && !confirmExit && (
+            <button type="button" onClick={() => setIdx(idx - 1)} className="flex items-center gap-0.5 rounded-full bg-fill2 py-1.5 ps-2 pe-3 text-[15px] font-medium text-tint">
+              <ChevronBack className="size-4" strokeWidth={2.4} /> {t('הקודמת')}
+            </button>
+          )}
+          <span className="tnum text-[15px] font-medium text-muted">
+            {inQuick ? idx + 1 : rest ? idx + 1 : idx + 1 - QUICK_N} / {inQuick || rest ? total : total - QUICK_N}
+          </span>
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-fill2">
@@ -992,10 +1032,7 @@ function QuizScreen({ store, name, skip, onCancel, onDone }: { store: Store; nam
           </div>
         </motion.div>
       </AnimatePresence>
-      <div className="mt-auto flex items-center justify-between pt-4">
-        <button type="button" disabled={idx === 0} onClick={() => setIdx(idx - 1)} className="flex items-center gap-1 text-[17px] text-tint disabled:opacity-30">
-          <ChevronBack className="size-5" /> {t('הקודמת')}
-        </button>
+      <div className="mt-auto flex items-center justify-center pt-4">
         <button type="button" className="text-[13px] text-muted underline-offset-2 hover:underline" onClick={() => setManual(true)}>
           {t('הכנסת ערכים ידנית')}
         </button>
@@ -1591,8 +1628,13 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
     // dilemmas these same people already discussed go to the back; someone new in the room makes them fresh again
     const here = group.map(personOf)
     const done = new Set(store.discussed.filter((x) => here.every((id) => x.who.includes(id))).map((x) => x.key))
-    const ordered = [...varied.filter((x) => !done.has(x.d.key)), ...varied.filter((x) => done.has(x.d.key))]
-    return soloP ? { queue: ordered, arms: {} as Record<string, Arm> } : testQueue(ordered)
+    const fresh = varied.filter((x) => !done.has(x.d.key))
+    const stale = varied.filter((x) => done.has(x.d.key))
+    if (soloP) return { queue: [...fresh, ...stale], arms: {} as Record<string, Arm> }
+    // the hidden test's random pick must stay inside each part, or an old dilemma can jump to the front
+    const a = testQueue(fresh)
+    const b = testQueue(stale)
+    return { queue: [...a.queue, ...b.queue], arms: { ...b.arms, ...a.arms } }
   })
   const [k, setK] = useState(0)
   const [conv, setConv] = useState<Record<string, number>>({})
@@ -1650,6 +1692,8 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
       </Page>
     )
   const known = mode === 'known'
+  // anonymous spread (3+ people): how many earlier dots sit within a few percent of each one
+  const anonStack = group.map((_, j) => group.slice(0, j).filter((__, i) => Math.abs((r.ps[i] as number) - (r.ps[j] as number)) < 0.08).length)
   return (
     <Page>
       <div className="flex items-center justify-between">
@@ -1684,10 +1728,38 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
             </div>
           </section>
 
+          {known && !shown && group.length >= 3 && (
+            // 3 or more: everyone first sees how spread out the room is, without names; the names come on tap
+            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
+              <Group label={t('ככה התפזרתם. מי זה מי?')}>
+                <div className="flex flex-col gap-3 p-4">
+                  <div className="flex justify-between text-[12px] font-semibold text-muted ltr:flex-row-reverse">
+                    <span>{t('מסכים')}</span>
+                    <span>{t('לא מסכים')}</span>
+                  </div>
+                  <div className="relative mx-2.5 my-3 h-2 rounded-full bg-fill2" style={{ marginTop: 12 + 18 * Math.max(0, ...anonStack) }}>
+                    <span className="absolute top-1/2 h-4 w-px -translate-y-1/2 bg-sep" style={{ left: '50%' }} />
+                    {group.map((p, j) => (
+                      <motion.span
+                        key={p.id}
+                        className="absolute top-1/2 block size-6 rounded-full border-[3px] border-card bg-fg/75 shadow"
+                        // people who answered almost the same stack up, so every answer stays visible
+                        style={{ translateX: '-50%', translateY: `calc(-50% - ${anonStack[j] * 18}px)` }}
+                        initial={{ left: '50%', scale: 0 }}
+                        animate={{ left: `${((1 + (r.ps[j] as number)) / 2) * 100}%`, scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 260, damping: 20, delay: 0.1 + j * 0.06 }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </Group>
+            </motion.div>
+          )}
+
           {known && !shown && (
             <PrimaryButton onClick={() => setShown(true)} className="h-[60px] w-full text-[19px]">
               <Eye className="size-6" strokeWidth={2.2} />
-              {t('חשיפה')}
+              {group.length >= 3 ? t('לחשוף שמות') : t('חשיפה')}
             </PrimaryButton>
           )}
 
@@ -1696,7 +1768,7 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
             className="flex flex-col gap-6 overflow-hidden"
             initial={known ? { height: 0, opacity: 0 } : false}
             animate={{ height: 'auto', opacity: 1 }}
-            transition={{ height: { type: 'spring', stiffness: 120, damping: 22 }, opacity: { duration: 0.3 } }}
+            transition={{ height: { type: 'spring', stiffness: 260, damping: 30 }, opacity: { duration: 0.2 } }}
           >
           {known && (
               <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 22 }}>
@@ -1707,11 +1779,11 @@ function DebateScreen({ group: groupIn, solo, mode, cats, couple, colorOf, store
                       <span>{t('לא מסכים')}</span>
                     </div>
                     {group.map((p, j) => (
-                      <motion.div key={p.id} className="grid grid-cols-[72px_1fr_32px] items-center gap-3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + j * 0.35 }}>
+                      <motion.div key={p.id} className="grid grid-cols-[72px_1fr_32px] items-center gap-3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25, delay: Math.min(j * 0.05, 0.3) }}>
                         <span className={'truncate text-[15px] font-semibold ' + (soloP && j === 0 ? 'text-[#ff2d55]' : '')}>{p.name}</span>
                         <div className="relative h-1.5 rounded-full bg-fill2">
                           <span className="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-sep" style={{ left: '50%' }} />
-                          <motion.span className="absolute top-1/2 block size-5 rounded-full border-[3px] border-card shadow" style={{ background: colorOf(p.id), translateX: '-50%', translateY: '-50%' }} initial={{ left: '50%', scale: 0 }} animate={{ left: `${((1 + (r.ps[j] as number)) / 2) * 100}%`, scale: 1 }} transition={{ type: 'spring', stiffness: 90, damping: 12, delay: 0.3 + j * 0.35 }} />
+                          <motion.span className="absolute top-1/2 block size-5 rounded-full border-[3px] border-card shadow" style={{ background: colorOf(p.id), translateX: '-50%', translateY: '-50%' }} initial={{ left: '50%', scale: 0 }} animate={{ left: `${((1 + (r.ps[j] as number)) / 2) * 100}%`, scale: 1 }} transition={{ type: 'spring', stiffness: 380, damping: 26, delay: Math.min(0.05 + j * 0.05, 0.35) }} />
                         </div>
                         <span className="tnum text-[14px] font-semibold text-muted">{p.answers?.[r.d.key]}</span>
                       </motion.div>
@@ -1842,6 +1914,52 @@ function TestCard({ store }: { store: Store }) {
   )
 }
 
+/** Own dilemmas a group may add for free. */
+const FREE_OWN = 3
+const OWN_PACK = 20
+
+/** After the free ones: a 20-question pack. No payments yet, so the button measures demand (event own_pack_want). */
+function OwnPackCard({ store }: { store: Store }) {
+  const [step, setStep] = useState<'card' | 'soon' | 'thanks'>('card')
+  return (
+    <div className="flex flex-col gap-3 rounded-[24px] bg-card p-5">
+      <span className="grid size-12 place-items-center rounded-[14px] bg-[#AF52DE] text-white">
+        <Plus className="size-7" />
+      </span>
+      <h2 className="text-[22px] leading-tight font-extrabold tracking-tight">{t('השתמשתם ב-{n} הדילמות החינמיות', { n: FREE_OWN })}</h2>
+      {step === 'card' && (
+        <>
+          <p className="text-[16px] leading-snug text-muted">{t('רוצים עוד? חבילה של {n} דילמות משלכם לחבורה, פעם אחת ולתמיד.', { n: OWN_PACK })}</p>
+          <PrimaryButton
+            className="w-full"
+            onClick={() => {
+              store.logEvent('own_pack_click')
+              setStep('soon')
+            }}
+          >
+            {t('{n} דילמות נוספות · {price}', { n: OWN_PACK, price: t('₪9.90') })}
+          </PrimaryButton>
+        </>
+      )}
+      {step === 'soon' && (
+        <>
+          <p className="text-[16px] leading-snug text-muted">{t('התשלום באפליקציה עוד לא פתוח. רוצים שנודיע לכם ברגע שאפשר?')}</p>
+          <PrimaryButton
+            className="w-full"
+            onClick={() => {
+              store.logEvent('own_pack_want')
+              setStep('thanks')
+            }}
+          >
+            {t('כן, תודיעו לנו')}
+          </PrimaryButton>
+        </>
+      )}
+      {step === 'thanks' && <p className="text-[16px] leading-snug">{t('תודה! בינתיים אפשר למחוק דילמה ישנה כדי לפנות מקום לחדשה.')}</p>}
+    </div>
+  )
+}
+
 function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
   const [text, setText] = useState('')
   const [cat, setCat] = useState(CATS[0])
@@ -1859,8 +1977,11 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
     .sort((a, b) => mine[b.key].avg - mine[a.key].avg || mine[b.key].n - mine[a.key].n)
     .slice(0, 5)
 
+  // 3 own dilemmas per group are free; more come in a paid pack (payments aren't open yet: a demand test)
+  const own = store.dilemmas.filter((d) => d.custom && !d.global).length
+  const locked = own >= FREE_OWN && !isAdmin()
   const submit = () => {
-    if (!text.trim()) return
+    if (!text.trim() || locked) return
     store.addDilemma({ text: text.trim(), cat, w: w as Dilemma['w'], author: author || undefined, ...(ok ? { ok: true } : {}) })
     setText('')
     setW({})
@@ -1872,6 +1993,9 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
   return (
     <Page>
       <LargeTitle title={t('דילמות')} sub={t('תוסיפו דילמות משלכם. הן ייכנסו לתור יחד עם השאר.')} />
+      {locked ? (
+        <OwnPackCard store={store} />
+      ) : (
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -1956,7 +2080,9 @@ function DilemmasScreen({ store, go }: { store: Store; go: Go }) {
             </>
           )}
         </button>
+        <p className="tnum text-center text-[13px] text-muted">{isAdmin() ? t('{n} דילמות משלכם (בלי הגבלה בחשבון שלך)', { n: own }) : t('{n} מתוך {m} דילמות משלכם בחינם', { n: own, m: FREE_OWN })}</p>
       </form>
+      )}
 
       <Group label={t('של החבורה ({n})', { n: store.dilemmas.filter((d) => !d.global).length })} foot={store.dilemmas.some((d) => !d.global) ? undefined : t('עוד לא נוספו דילמות. הראשונה שתוסיפו תיכנס לתור הבא.')}>
         {store.dilemmas
