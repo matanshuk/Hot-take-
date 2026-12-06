@@ -24,8 +24,8 @@ export const DEFAULT_STARTERS = ['b133', 'b123', 'b4', 'b111', 'b149', 'b72', 'b
 
 /**
  * Until a question has 50 real answers, "you vs everyone" shows this estimate instead: the share (0-100) we
- * expect to agree, from polls and our own guess. The screen says it's an estimate. Over 50 real answers, real
- * numbers take over. A picked question can carry its own (add est: 40 to its line in PICKED).
+ * expect to agree, from polls and our own guess. No answer count is shown while it's an estimate (MATAN asked
+ * not to label it). Over 50 real answers, real numbers take over. A picked question can carry its own (add est: 40 to its line in PICKED).
  */
 export const REAL_AFTER = 50
 export const EST_AGREE: Record<string, number> = {

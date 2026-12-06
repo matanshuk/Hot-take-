@@ -463,6 +463,4 @@ export const EN_UI: Record<string, string> = {
   "תודה! בינתיים אפשר למחוק דילמה ישנה כדי לפנות מקום לחדשה.": "Thanks! Meanwhile, you can delete an old dilemma to make room for a new one.",
   "{n} דילמות משלכם (בלי הגבלה בחשבון שלך)": "{n} of your own dilemmas (no limit on your account)",
   "{n} מתוך {m} דילמות משלכם בחינם": "{n} of {m} free dilemmas of your own used",
-  "עד שיש {n} תשובות לשאלה, מוצגת הערכה ראשונית שלנו. אחר כך, התשובות האמיתיות באפליקציה.": "Until a question has {n} answers, you see our early estimate. After that, the app's real answers.",
-  "הערכה ראשונית. מ-{n} תשובות נציג את הנתונים האמיתיים.": "Early estimate. Real numbers from {n} answers on.",
 }

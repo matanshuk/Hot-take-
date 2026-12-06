@@ -538,7 +538,7 @@ function CrowdBlock({ crowd, who }: { crowd: Crowd[]; who: string }) {
     )
   const low = crowd[0]
   return (
-    <Group label={t('אתה נגד כולם')} foot={crowd.some((c) => c.est) ? t('עד שיש {n} תשובות לשאלה, מוצגת הערכה ראשונית שלנו. אחר כך, התשובות האמיתיות באפליקציה.', { n: REAL_AFTER }) : t('מתוך כל מי שענה על אותן שאלות באפליקציה. מי שסימן "אין לי דעה" לא נספר.')}>
+    <Group label={t('אתה נגד כולם')} foot={crowd.some((c) => c.est) ? undefined : t('מתוך כל מי שענה על אותן שאלות באפליקציה. מי שסימן "אין לי דעה" לא נספר.')}>
       <div className="flex flex-col gap-2 p-4">
         <span className="text-[13px] font-semibold text-muted">{low.same < 50 ? t('כאן {name} במיעוט', { name: who }) : t('אפילו בשאלה הכי שנויה במחלוקת, רוב האנשים איתך')}</span>
         <p className="text-[18px] leading-snug font-bold">{low.text}</p>

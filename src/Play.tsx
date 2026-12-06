@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Flame, Swords, Users } from 'lucide-react'
 import { BUILTIN, catName, shuffle, type Dilemma } from '@/lib/logic'
 import { t } from '@/lib/i18n'
-import { DEFAULT_STARTERS, PICKED, REAL_AFTER } from '@/data/picked'
+import { DEFAULT_STARTERS, PICKED } from '@/data/picked'
 import { DUEL_N, crowdSplit } from './Duel'
 import { ChevronFwd, ConvSlider, LangSwitch, PrimaryButton, agreeWord, type Store } from './App'
 
@@ -180,7 +180,8 @@ function Result({ store, d, me }: { store: Store; d: Dilemma; me: number }) {
               {t('לא מסכימים')} {100 - pctYes}%{!agreeSide ? ' · ' + t('אתה') : ''}
             </span>
           </div>
-          <span className="tnum text-[13px] text-muted">{split.est ? t('הערכה ראשונית. מ-{n} תשובות נציג את הנתונים האמיתיים.', { n: REAL_AFTER }) : t('מתוך {n} שענו', { n: split.n })}</span>
+          {/* until REAL_AFTER real answers the split is an estimate: no answer count is shown then */}
+          {!split.est && <span className="tnum text-[13px] text-muted">{t('מתוך {n} שענו', { n: split.n })}</span>}
         </div>
       )}
       <p className="text-[16px] leading-snug font-medium text-pretty">{line}</p>
